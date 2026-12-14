@@ -2,22 +2,22 @@
 .sw-recs{container-type:inline-size;margin:0 0 14px}
 .sw-recs>header small,.sw-rec-card small,.sw-rec-paper>header small{font:500 11px/1.6 var(--dsw-font-family,sans-serif);letter-spacing:.11em}
 .sw-home-overview .sw-recs h2,.sw-rec-paper h2{font:550 26px/1.4 Georgia,"Noto Serif CJK SC",serif;margin:.25em 0}
-.sw-rec-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px}
-.sw-rec-grid .sw-rec-card,.sw-rec-paper .sw-rec-card{--ink:#eaf1f2;display:flex;flex-direction:column;align-items:stretch;gap:6px;text-align:left;overflow:hidden;padding:16px 18px;min-height:140px;border-radius:14px;color:var(--ink);border:1px solid #465966;background:#26343f;grid-column:span 4;transition:border-color .16s}
+.sw-rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));align-items:start;gap:12px}
+.sw-rec-grid .sw-rec-card,.sw-rec-paper .sw-rec-card{--ink:#eaf1f2;display:flex;flex-direction:column;align-items:stretch;gap:6px;text-align:left;overflow:hidden;padding:16px 18px;min-width:0;border-radius:14px;color:var(--ink);border:1px solid #465966;background:#26343f;transition:border-color .16s}
 .sw-rec-grid .sw-rec-reading,.sw-rec-paper .sw-rec-reading{background:#23363a;border-color:#476064}
 .sw-rec-grid .sw-rec-writing,.sw-rec-paper .sw-rec-writing{background:#322f35;border-color:#58515d}
 .sw-rec-grid .sw-rec-card:hover,.sw-rec-paper .sw-rec-card:hover{border-color:#a3babe;filter:brightness(1.09)}
 .sw-rec-card strong{font:550 clamp(17px,2.6cqw,22px)/1.55 Georgia,"Noto Serif CJK SC",serif;text-wrap:pretty}
 .sw-rec-card>span{color:#d0d9d9;font:400 13px/1.65 var(--dsw-font-family,sans-serif);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .sw-rec-card footer{display:flex;justify-content:space-between;margin-top:auto;padding-top:8px;font-size:12px;color:#cad8db}
-.sw-rec-grid .sw-rec-card:first-child{grid-column:span 5;grid-row:span 2;padding:22px;background-image:linear-gradient(15deg,#142735fa,#142735b3);background-size:cover;background-position:center}
-.sw-rec-grid .sw-rec-card:first-child strong{margin-top:auto;font-size:clamp(22px,3.9cqw,32px)}
-.sw-rec-grid .sw-rec-card:first-child footer{margin-top:4px}
-.sw-rec-grid .sw-rec-card:is(:nth-child(2),:nth-child(4)){grid-column:span 3}
-.sw-rec-grid .sw-rec-card:is(:nth-child(6),:nth-child(9)){grid-column:span 7}
-.sw-rec-grid .sw-rec-card:is(:nth-child(7),:nth-child(8)){grid-column:span 5}
-.sw-rec-grid .sw-rec-card:nth-child(10),.sw-rec-grid .sw-rec-card:only-child{grid-column:1/-1}
-@container(max-width:620px){.sw-rec-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sw-rec-grid .sw-rec-card:nth-child(n){grid-column:span 1;grid-row:auto;padding:14px;min-height:125px}.sw-rec-grid .sw-rec-card:first-child,.sw-rec-grid .sw-rec-card:last-child:nth-child(even){grid-column:span 2}.sw-rec-grid .sw-rec-card:first-child strong{margin-top:16px}}
+.sw-rec-grid .sw-rec-card {min-height:0;overflow-wrap:anywhere}
+.sw-rec-grid .sw-rec-card strong {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:18px;line-height:1.5}
+.sw-rec-grid .sw-rec-card small {letter-spacing:.035em}
+.sw-rec-grid .sw-rec-card em {font-style:normal;font-weight:600}
+.sw-rec-grid .sw-rec-card footer {margin:0;gap:8px;align-items:center}
+.sw-rec-grid .sw-rec-card footer span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw-rec-grid .sw-rec-card footer b {flex:none}
+.sw-rec-grid .sw-rec-card:focus-visible {outline:2px solid currentColor;outline-offset:2px}
 .sw-rec-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 2px}
 .sw-discovery-settings{display:grid;margin-block:.5rem}
 .sw-discovery-settings label{display:flex;align-items:center;gap:.5rem;min-height:44px;cursor:pointer}
@@ -43,3 +43,7 @@
 .sw-steps .sw-step-text,.sw-step-form blockquote {white-space:pre-wrap;overflow-wrap:anywhere}
 .sw-steps article>small {display:block;overflow-wrap:anywhere}
 .sw-step-card strong {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+
+.sw-answered-questions { display: grid; justify-items: start; gap: .35rem; margin-block: .7rem 1rem; }
+.sw-answered-questions > strong { font-size: .85em; }
+.sw-answered-questions > button { text-align: start; overflow-wrap: anywhere; color: inherit; text-decoration: underline; text-underline-offset: .2em; }

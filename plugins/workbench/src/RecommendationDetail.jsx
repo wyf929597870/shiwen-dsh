@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{createContext,useContext,useLayoutEffect,useEffect,useRef,useState} from 'react';
 import {keepDiscussion} from './DiscussionTransfer.jsx';
 import {createPortal} from 'react-dom';
 import {requestRecord} from './RelatedArticles.jsx';
@@ -10,11 +10,22 @@ const relationNames={revisit:'重读原文',outcome:'同一件事的后续',comp
 const fieldName=q=>q.field==='excerpt'?'书中原话':q.sharedReflection?'整篇读书感想':q.field==='reflection'?'个人读书感想':'个人原文';
 const cite=q=>[q.contentDay||'日期待确认',q.title,q.chapter,q.page,fieldName(q)].filter(Boolean).join(' · ');
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+export const ExplorationDock = createContext(null);
 export function Drawer({title,onClose,children}){
- const ref=useRef(null);
- useEffect(()=>{const node=ref.current,prior=document.activeElement;node.showModal();return()=>{node.close();if(prior?.isConnected)prior.focus({preventScroll:true});};},[]);
- return createPortal(<dialog ref={ref} className="sw-rec-drawer" aria-label={title} onCancel={e=>{e.preventDefault();onClose();}} onClick={e=>{if(e.target===ref.current&&e.clientX<ref.current.getBoundingClientRect().left)onClose();}}>
- <div className="sw-rec-paper"><header><small>拾文 / {title}</small><button onClick={onClose} aria-label="关闭">关闭 ×</button></header>{children}</div></dialog>,document.body);
+ const ref=useRef(null),dock=useContext(ExplorationDock);
+ useLayoutEffect(()=>{
+   const node=ref.current,prior=document.activeElement;
+   if(dock)node.show();else node.showModal();
+   return ()=>{
+     const restore=!dock||node.contains(document.activeElement);
+     node.close();
+     if(restore&&prior?.isConnected)prior.focus({preventScroll:true});
+   };
+ },[dock]);
+ return createPortal(<dialog ref={ref} className="sw-rec-drawer" data-docked={dock?true:undefined} aria-label={title}
+   onKeyDown={e=>{if(dock&&e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();e.stopPropagation();onClose();}}}
+   onCancel={e=>{e.preventDefault();onClose();}} onClick={e=>{if(!dock&&e.target===ref.current&&e.clientX<ref.current.getBoundingClientRect().left)onClose();}}>
+ <div className="sw-rec-paper"><header><small>拾文 / {title}</small><button onClick={onClose} aria-label="关闭">关闭 ×</button></header>{children}</div></dialog>,dock||document.body);
 }
 export function openQuote(q,layout,libraryId){
  if(layout.openSource)return layout.openSource(q.recordId,{field:q.field,text:q.text,anchor:{start:q.start,end:q.end,excerptIndex:q.excerptIndex}});

@@ -12,6 +12,8 @@ window.confirm=()=>true;
 window.fetch=async(_url,options)=>{
  const {method,args}=JSON.parse(options.body);let result;
  if(method==='snapshot')result={records};
+ else if(method==='themeContext')result={libraryId:'material-editor-fixture'};
+ else if(method==='shiwen_exploration_list')result={items:[{questionId:'q',libraryId:'material-editor-fixture',text:'测试问题',originalText:'测试问题',status:'pending',sources:[{title:'素材 0'}],responses:[],placements:{day:{},week:{}}}]};
  else if(method==='contentSearchStatus')result={libraryScope:'material-editor-fixture',state:'disabled',canSearchSemantic:false};
  else if(method==='contentSearch'){
   const matches=records.filter(row=>row.title.toLowerCase().includes(args.query.trim().toLowerCase()));
@@ -38,7 +40,9 @@ window.fetch=async(_url,options)=>{
   }
   result={id:'0'};
  }
- else if(method==='readMarkdown'){if(args.id==='deleted'&&missingSource)return {ok:false,status:400,json:async()=>({code:'RECORD_NOT_FOUND',error:'记录不存在'})};if(failNextRead){failNextRead=false;return {ok:false,status:500,json:async()=>({error:'read failed'})};}if(readGate)await readGate;result={...records[0],markdown:saved?.body||'测试正文'};}
+ else if(method==='readMarkdown'){if(args.id==='deleted'&&missingSource)return {ok:false,status:400,json:async()=>({code:'RECORD_NOT_FOUND',error:'记录不存在'})};if(failNextRead){failNextRead=false;return {ok:false,status:500,json:async()=>({error:'read failed'})};}if(readGate)await readGate;result={...records[0],markdown:saved?.body||'测试正文',origin:'personal',
+  url:'https://example.org/notes/first',importInfo:{metadata:{author:['作者甲','作者乙'],source:'文章选集'}},
+  created:'2026-10-02T12:00:00+08:00',updated:'2026-11-04T12:00:00+08:00'};}
  else throw Error('Unexpected RPC '+method);
  return {ok:true,json:async()=>({result})};
 };
@@ -124,15 +128,45 @@ async function run(){
  assert(remote===null&&JSON.parse(localStorage.getItem('shiwen-editor-draft:library')||'null')?.deleted,'explicit save cancels delayed draft');passed.push('save cannot resurrect draft');
  button('编辑').click();await until(body);type('取消修改');await pause(20);button('取消').click();await pause(1200);
  assert(remote===null&&JSON.parse(localStorage.getItem('shiwen-editor-draft:library')||'null')?.deleted,'cancel cannot resurrect draft');passed.push('cancel clears delayed draft');
- const pane=document.querySelector('.sw-detail'),header=pane.querySelector('.sw-detail-head');const readingLeft=pane.getBoundingClientRect().left,readingTitle=pane.querySelector('h2').getBoundingClientRect().left;
+ const pane=document.querySelector('.sw-detail'),header=pane.querySelector('.sw-detail-head');const readingLeft=pane.getBoundingClientRect().left;
+ const title=pane.querySelector('h2'),explore=button('这篇记录的待探索'),article=pane.querySelector('.sw-markdown');
+ const titleBox=title.getBoundingClientRect(),entryBox=explore.getBoundingClientRect();
+ const readingTextLeft=article.getBoundingClientRect().left;
+ const byline=header.querySelector('.sw-record-byline'),link=byline.querySelector('a');
+ assert(header.contains(title)&&header.contains(explore)&&pane.querySelectorAll('.sw-record-title-row').length===1,'record title and exploration share the header');
+ assert(byline.textContent.includes('作者甲、作者乙')&&byline.textContent.includes('自己书写')&&byline.textContent.includes('文章选集'),'authorship, author and source remain distinct');
+ assert(link.href==='https://example.org/notes/first'&&link.target==='_blank','original source opens externally');
+ assert(byline.textContent.includes('创建于')&&byline.querySelectorAll('time')[1].dateTime==='2026-11-04T12:00:00+08:00','record dates are visible');
+ assert(Math.abs(header.offsetWidth-pane.clientWidth)<2&&article.offsetWidth<=820,'header fills the reader while the body keeps its reading width');
+ assert(pane.scrollWidth<=pane.clientWidth+1,'header fits the reading pane');
+ assert(Math.abs(entryBox.left-titleBox.left)<3||(entryBox.left>=titleBox.right-1&&entryBox.left-titleBox.right<25),'exploration stays beside the title or wraps to its left margin');
+ const docked=()=>pane.parentElement.querySelectorAll(':scope > .sw-rec-drawer[data-docked][open]');
+ explore.click();await until(()=>docked()[0]?.querySelector('.pool-question button'));
+ assert(!docked()[0].matches(':modal')&&pane.getBoundingClientRect().right<=docked()[0].getBoundingClientRect().left+1,'exploration sits beside the reader');
+ docked()[0].querySelector('.pool-question button').click();await until(()=>docked().length===2);
+ assert(docked()[0].getBoundingClientRect().width===0&&docked()[1].getBoundingClientRect().width>0,'question replaces the pool in its column');
+ docked()[1].querySelector('header button').click();await until(()=>docked().length===1);
+ assert(docked()[0].getBoundingClientRect().width>0,'closing the question reveals its list');
+ header.querySelector('.sw-info-trigger').click();await until(()=>!docked().length&&pane.parentElement.querySelector('.sw-document-info').open);
+ explore.click();await until(()=>docked().length===1&&!pane.parentElement.querySelector('.sw-document-info').open);
+ explore.click();await until(()=>!docked().length);
+ passed.push('exploration title alignment and contextual sidebar navigation');
  const longContent=document.createElement('div');longContent.style.height='2000px';pane.append(longContent);
  pane.scrollTop=700;await pause(40);
  assert(Math.abs(header.getBoundingClientRect().top-pane.getBoundingClientRect().top)<3,'reading actions stay visible while scrolling');
+ const trigger=header.querySelector('.sw-info-trigger'),drawer=pane.parentElement.querySelector(':scope > .sw-document-info'),fullWidth=pane.clientWidth;
+ trigger.focus({preventScroll:true});trigger.click();await until(()=>drawer.open);
+ assert(!drawer.querySelector('.sw-info-title')&&!drawer.querySelector('.sw-info-content > .sw-meta')&&!drawer.textContent.includes('example.org'),'drawer omits the metadata already in the header');
+ const box=drawer.getBoundingClientRect();
+ assert(!drawer.matches(':modal')&&box.width>0&&pane.clientWidth<fullWidth&&pane.getBoundingClientRect().right<=box.left+1,'information has its own column beside the readable pane');
+ assert(!pane.closest('[inert]')&&pane.clientWidth>100,'reader remains interactive');
+ drawer.querySelector('.sw-info-heading button').click();
+ assert(!drawer.open&&document.activeElement===trigger&&Math.abs(pane.scrollTop-700)<2,'closing info preserves reading position and focus');
  longContent.remove();pane.scrollTop=0;button('编辑').click();await until(body);await pause(40);
  if(innerWidth>760){
   assert(getComputedStyle(document.querySelector('.sw-record-workspace')).padding==='0px','desktop workspace has no editing padding');
   assert(Math.abs(pane.getBoundingClientRect().left-readingLeft)<1,'list boundary remains stable while editing');
-  assert(Math.abs(document.querySelector('.sw-editor-title input').getBoundingClientRect().left-readingTitle)<3,'title stays aligned while editing');
+  assert(Math.abs(document.querySelector('.sw-editor-title input').getBoundingClientRect().left-readingTextLeft)<3,'editor and reading body share a margin');
   const editorBox=body().getBoundingClientRect(),paneBox=pane.getBoundingClientRect();
   assert(editorBox.width>=Math.min(650,paneBox.width-90)&&editorBox.width<=Math.min(820,paneBox.width),`editor follows readable canvas width (${editorBox.width}/${paneBox.width})`);
   assert(editorBox.height>=Math.min(300,paneBox.height*.4),`editor retains a usable writing area (${editorBox.height}/${paneBox.height})`);

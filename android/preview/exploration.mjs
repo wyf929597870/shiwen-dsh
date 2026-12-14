@@ -21,6 +21,8 @@ function dispatch(method,a){
   case 'explorationSyncStatus':return {role:'standalone',items:[]};
   case 'shiwen_exploration_list':return {items:list.filter(q=>(!a.recordId||q.sources.some(s=>s.recordId===a.recordId))&&(!a.type||q.type===a.type)&&
    ({raw:q.status==='pending',accepted:['accepted','observing','answered'].includes(q.status),skipped:q.status==='skipped',all:true}[a.view??'raw'])),nextCursor:null};
+  case 'shiwen_exploration_questions_for_response':return {items:list.filter(q=>q.responses.some(r=>r.recordId===a.recordId))
+    .map(({questionId,text})=>({questionId,text}))};
   case 'shiwen_exploration_read':return q;
   case 'shiwen_exploration_suggest':return {items:a.suggestions.map(s=>{const r=records.find(r=>r.id===s.sources[0].recordId);
    return {status:'created',questionId:add(s.externalItemId,s.text,r,s.type).questionId};})};

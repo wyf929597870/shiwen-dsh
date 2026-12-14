@@ -343,7 +343,7 @@ class LibraryProbePlugin : Plugin() {
         val rows = libraryManager.all().map { row -> JSObject().put("libraryId", row.libraryId).put("name", row.name)
             .put("role", row.role).put("integrity", row.integrity).put("serverId", row.serverId ?: JSONObject.NULL)
             .put("epoch", row.epoch ?: JSONObject.NULL).put("lastSyncedAt", row.lastSyncedAt ?: JSONObject.NULL)
-            .put("pendingCount", libraryManager.openLibrary(row.libraryId).dao.let { it.pendingOutbox(100_000).size + if (row.role=="standalone") 0 else it.pendingTopics() })
+            .put("pendingCount", libraryManager.openLibrary(row.libraryId).dao.let { it.pendingOutbox(100_000).size + if (row.role=="standalone") 0 else it.pendingTopics() + it.pendingHighlights() })
             .put("activeId", activeId == row.libraryId) }
         JSObject().put("items", JSArray(rows)).put("activeId", activeId)
     }
@@ -592,10 +592,19 @@ class LibraryProbePlugin : Plugin() {
     @PluginMethod fun workspaceSearch(call: PluginCall) = run(call, network = true) {
         JSObject(io.github.wyf929597870.shiwen.library.WorkspaceSearch(repository).search(call.data).toString())
     }
+    @PluginMethod fun collectionHighlights(call: PluginCall) = run(call) {
+        val method = call.getString("method") ?: error("MISSING_METHOD")
+        val result = io.github.wyf929597870.shiwen.library.CollectionHighlights(repository).perform(method,call.getObject("args") ?: JSObject())
+        val row = repository.registryItem()
+        if (method=="highlightSave" && row.role=="coordinated" && row.integrity=="complete" && row.autoSync &&
+            LibrarySyncWorkPolicy.wifiGate(row.syncConditionsJson,LibrarySyncScheduler.onWifi(context))==LibrarySyncWorkPolicy.WifiGate.READY)
+            runCatching { syncCoordinator.syncNow(row.libraryId,"auto") }
+        JSObject().put("result",result)
+    }
     @PluginMethod fun workspaceThemes(call: PluginCall) = run(call) {
         val themes = io.github.wyf929597870.shiwen.library.WorkspaceThemes(repository)
         val result = themes.perform(call.data)
-        if (call.getString("method") in setOf("themeSave","themeDelete","themeMemberAdd","themeMemberRemove")) {
+        if (call.getString("method") in setOf("themeWeekStart","themeWeekWrite","themeSave","themeDelete","themeMemberAdd","themeMemberRemove")) {
             val row = repository.registryItem()
             if (row.role=="coordinated" && row.integrity=="complete" && row.autoSync &&
                 LibrarySyncWorkPolicy.wifiGate(row.syncConditionsJson,LibrarySyncScheduler.onWifi(context))==LibrarySyncWorkPolicy.WifiGate.READY)
@@ -734,7 +743,23 @@ class LibraryProbePlugin : Plugin() {
         val rows = repository.dao.referenceTitles((0 until ids.length()).map(ids::getString))
         JSObject().put("items", JSArray(rows.map { JSObject().put("id",it.id).put("title",it.title).put("deleted",it.deleted) }))
     }
-    @PluginMethod fun recordRead(call: PluginCall) = run(call) { json(repository.read(call.getString("id") ?: ""), true) }
+    @PluginMethod fun recordRead(call: PluginCall) = run(call) {
+        val row = repository.read(call.getString("id") ?: "")
+        json(row, true).apply {
+            val imported = repository.dao.provenance(row.id)?.json?.let(::JSONObject)?.optJSONObject("import")
+            val links = imported?.optJSONArray("links")
+            if (imported != null && links != null) {
+                val records = JSArray()
+                for (i in 0 until links.length()) {
+                    val link = links.optJSONObject(i) ?: continue
+                    if (!link.isNull("targetRecordId") && !link.isNull("relativePath")) {
+                        records.put(JSObject().put("path", link.getString("relativePath")).put("record", link.getString("targetRecordId")))
+                    }
+                }
+                put("importInfo", JSObject().put("path", imported.optString("sourceName")).put("links", records))
+            }
+        }
+    }
     @PluginMethod fun recordCreate(call: PluginCall) = run(call) {
         val input = call.getObject("record") ?: error("RECORD_REQUIRED")
         val generation = call.data.opt("localGeneration") as? Number ?: error("INVALID_GENERATION")
@@ -1107,6 +1132,10 @@ class LibraryProbePlugin : Plugin() {
             recoveryConfigRevision(call),
             call.getString("mode") ?: error("RECOVERY_MODE_REQUIRED"),
             call.getObject("expectedTarget") ?: error("RECOVERY_TARGET_REQUIRED")).toString())
+    }
+    @PluginMethod fun mergeCancel(call: PluginCall) = run(call, network = true) {
+        JSObject(recoveryCoordinator.cancelMerge(repository.libraryId, call.getString("nodeId") ?: error("NODE_ID_REQUIRED"),
+            recoveryConfigRevision(call), call.getString("taskId") ?: error("RECOVERY_TASK_REQUIRED")).toString())
     }
     @PluginMethod fun recoveryProgress(call: PluginCall) = run(call, network = true) {
         JSObject(recoveryCoordinator.progress(repository.libraryId,

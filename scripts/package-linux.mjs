@@ -128,5 +128,7 @@ if(!unpacked){
  }
 }
 console.log('Linux artifacts:',await output.publish(unpacked?[join(outputDirectory,'linux-unpacked')]:artifacts,{unpacked}));
-await rm(stage,{recursive:true,force:true});
-}finally{await output.dispose();}
+}finally{
+ try{await rm(stage,{recursive:true,force:true});}
+ finally{await output.dispose();}
+}

@@ -123,5 +123,7 @@ const artifacts=await build({targets:Platform.WINDOWS.createTarget(process.argv.
  }
 }});
 console.log('Windows artifacts:',await output.publish(unpacked?[join(outputDirectory,'win-unpacked')]:artifacts,{unpacked}));
-await rm(stage,{recursive:true,force:true});
-}finally{await output.dispose();}
+}finally{
+ try{await rm(stage,{recursive:true,force:true});}
+ finally{await output.dispose();}
+}

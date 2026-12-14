@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createStore} from '../plugins/library/legacy/store.mjs';
+
+test('weekly writing preserves selected passages, sources and week across retries and reopening',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'shiwen-week-'));
+  const path=join(dir,'library.sqlite');
+  let store=createStore(path);
+  t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true});});
+  const base={week:'2026-11-30',expectedLibraryId:store.themeContext().libraryId};
+  const read=()=>store.themeWeekRead(base).theme;
+  assert.equal(read(),null);
+  assert.throws(()=>store.themeWeekStart({...base,expectedLibraryId:'another',title:'隔离'}));
+  store.themeWeekStart({...base,title:'何时开始动手？'});
+  store.themeWeekStart({...base,title:'何时开始动手？'});
+  assert.throws(()=>store.themeWeekStart({...base,title:'另一个题目'}));
+  const notes=['先挑麦克风','先录一分钟','第三条暂不采用'].map(body=>{
+    const args={...base,kind:'idea',body,requestId:randomUUID()};
+    const result=store.themeWeekWrite(args);
+    assert.deepEqual(store.themeWeekWrite(args),result);
+    assert.throws(()=>store.themeWeekWrite({...args,body:'不同的原文'}));
+    return result;
+  });
+  store.close();store=createStore(path);
+  const {members}=read();
+  assert.equal(members.length,3);
+  const pick=i=>members.find(m=>m.sourceRecordId===notes[i].id).id;
+  const draft={...base,kind:'article',members:[pick(1),pick(0)],requestId:randomUUID()};
+  const {id}=store.themeWeekWrite(draft);
+  assert.equal(store.themeWeekWrite(draft).id,id);
+  const article=store.get(id);
+  assert.equal(article.body,'先录一分钟\n\n先挑麦克风');
+  assert.deepEqual(new Set(article.sourceIds),new Set([notes[0].id,notes[1].id]));
+  assert.equal(read().members.filter(m=>m.sourceKind==='article').length,1);
+  store.remove({id:notes[0].id,revision:1});
+  assert.throws(()=>store.themeWeekWrite({...draft,requestId:randomUUID()}),/原文已变化/);
+  assert.equal(read().members.length,4);
+  assert.equal(store.themeWeekRead({...base,week:'2026-12-07'}).theme,null);
+  assert.throws(()=>store.themeWeekRead({...base,week:'2026-12-06'}));
+});

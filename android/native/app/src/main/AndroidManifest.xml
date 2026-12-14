@@ -28,6 +28,15 @@
 
         </activity>
 
+        <receiver android:name=".widget.QuickNoteWidget" android:exported="false" android:label="@string/quick_note">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_note_widget" />
+        </receiver>
+        <activity android:name=".widget.QuickNoteActivity" android:exported="false" android:excludeFromRecents="true"
+            android:launchMode="singleTask" android:taskAffinity=".quicknote" android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/QuickNoteDialog"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

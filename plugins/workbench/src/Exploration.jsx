@@ -1,7 +1,7 @@
 import {MoreRows,usePullRefresh} from './ListInteractions.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {ExplorationSteps,ResponseSteps,stepDraft} from './ExplorationSteps.jsx';
-import {Drawer,openQuote} from './RecommendationDetail.jsx';
+import {Drawer,ExplorationDock,openQuote} from './RecommendationDetail.jsx';
 
 const stateLabels={pending:'待筛选',accepted:'已收下',observing:'观察中',skipped:'已略过',answered:'已回答'};
 function RecordPicker({rpc,libraryId,onPick,personal=false}){
@@ -42,6 +42,42 @@ function SourceReview({item,rpc,libraryId,onClose}){
   {missing.map(id=><section key={id}><h3>{id}</h3>{mapped[id]&&<p>已选 · {mapped[id].title}</p>}
    <RecordPicker rpc={rpc} libraryId={libraryId} onPick={r=>setMapped(old=>({...old,[id]:{recordId:r.id,revision:r.revision,title:r.title}}))}/></section>)}
   <button disabled={busy||missing.some(id=>!mapped[id])} onClick={resolve}>确认出处</button>{error&&<p role="alert">{error}</p>}</Drawer>;
+}
+
+export function AnsweredQuestions({recordId,libraryId,rpc,layout,t,infoDrawer}){
+ const [items,setItems]=useState([]),[question,setQuestion]=useState(null),[error,setError]=useState('');
+ const [retry,setRetry]=useState(0),opening=useRef(0);
+ useEffect(()=>{
+   let sequence=0;
+   async function refresh(){
+     const current=++sequence;
+     try{
+       const result=await rpc('shiwen_exploration_questions_for_response',{expectedLibraryId:libraryId,recordId});
+       if(current===sequence){setItems(result.items);setError('');}
+     }catch(e){if(current===sequence)setError(e.message);}
+   }
+   void refresh();
+   window.addEventListener('shiwen-library-updated',refresh);
+   return ()=>{sequence++;opening.current++;window.removeEventListener('shiwen-library-updated',refresh);};
+ },[libraryId,recordId,rpc,retry]);
+ async function open(questionId){
+   const current=++opening.current;
+   try{
+     const detail=await rpc('shiwen_exploration_read',{expectedLibraryId:libraryId,questionId});
+     if(current!==opening.current)return;
+     if(infoDrawer?.current?.open)infoDrawer.current.close();
+     setError('');setQuestion(detail);
+   }catch(e){if(current===opening.current)setError(e.message);}
+ }
+ if(!items.length&&!error&&!question)return null;
+ return <section className="sw-answered-questions">
+   <strong>{t('我回答的问题','Questions I answered')}</strong>
+   {items.map(item=><button type="button" key={item.questionId} onClick={()=>open(item.questionId)}>{item.text}</button>)}
+   {error&&<p role="alert">{error} <button type="button" onClick={()=>setRetry(n=>n+1)}>{t('重试','Retry')}</button></p>}
+   {question&&<ExplorationDock.Provider value={infoDrawer?.current?.parentElement}>
+     <ExplorationQuestion key={question.questionId} initial={question} rpc={rpc} layout={layout} onClose={()=>setQuestion(null)}/>
+   </ExplorationDock.Provider>}
+ </section>;
 }
 
 export function ExplorationQuestion({initial,rpc,layout,onClose,readOnly=false,resume=false}){
@@ -181,7 +217,7 @@ function AddQuestion({rpc,libraryId,recordId,revision,selection,onAdded}){
  <label>引用原句（留空关联整篇）<textarea value={quote} onChange={e=>setQuote(e.target.value)}/></label>
  <button disabled={!text.trim()||busy} onClick={save}>加入原始池</button>{error&&<p role="alert">{error}</p>}</details>;
 }
-export function ExplorationEntry({rpc,layout,recordId,revision,sourceLibraryId,compact=false,label='待探索'}){
+export function ExplorationEntry({rpc,layout,recordId,revision,sourceLibraryId,compact=false,label='待探索',infoDrawer}){
  const [open,setOpen]=useState(false),[view,setView]=useState('raw'),[page,setPage]=useState(null),[selected,setSelected]=useState(null);
  const [error,setError]=useState(''),[tick,setTick]=useState(0);
  const seq=useRef(0);const [selection,setSelection]=useState(''),[type,setType]=useState('');
@@ -201,7 +237,22 @@ export function ExplorationEntry({rpc,layout,recordId,revision,sourceLibraryId,c
  },[open,recordId,view,tick,rpc,type,sourceLibraryId]);
  const refreshRef=usePullRefresh(()=>load(),open);
  const Tools=compact?'details':React.Fragment;
- return <><button className="sw-pool-entry" onClick={()=>{setSelection(window.getSelection()?.toString()||'');setOpen(true);}}>{label}</button>{open&&<Drawer title="待探索" onClose={()=>setOpen(false)}>
+ const dock=infoDrawer?.current?.parentElement;
+ function close(){setSelected(null);setOpen(false);}
+ useEffect(()=>{
+   if(!open||!infoDrawer?.current)return;
+   const info=infoDrawer.current;
+   const switchToInfo=event=>{if(event.newState==='open')close();};
+   info.addEventListener('beforetoggle',switchToInfo);
+   return ()=>info.removeEventListener('beforetoggle',switchToInfo);
+ },[open,infoDrawer]);
+ function toggle(){
+   if(open){close();return;}
+   setSelection(window.getSelection()?.toString()||'');
+   if(infoDrawer?.current?.open)infoDrawer.current.close();
+   setOpen(true);
+ }
+ return <ExplorationDock.Provider value={dock}><button type="button" className="sw-pool-entry" aria-expanded={open} onMouseDown={e=>{if(recordId)e.preventDefault();}} onClick={toggle}>{label}</button>{open&&<Drawer title="待探索" onClose={close}>
   <h2 ref={refreshRef}>{recordId?'这篇记录的待探索':'待探索'}</h2><div className="sw-rec-actions pool-views">{Object.entries({raw:'原始池（待筛选）',accepted:'探索池（已收下）',skipped:'已略过',...(!recordId?{reviews:'来源待核对'}:{})}).map(([key,title])=>
    <button key={key} aria-pressed={view===key} onClick={()=>setView(key)}>{title}</button>)}</div>
   {!recordId&&page?.libraryId&&<DiscoveryControls rpc={rpc} libraryId={page.libraryId} onComplete={()=>load()}/>}
@@ -214,5 +265,5 @@ export function ExplorationEntry({rpc,layout,recordId,revision,sourceLibraryId,c
    <button onClick={()=>setSelected(q)}>{q.text}</button></article>)}
   {page&&!page.items.length&&<p>这里暂时没有问题。</p>}{page?.nextCursor!=null&&<MoreRows cursor={page.nextCursor} onClick={()=>load(page.nextCursor)}>加载更多</MoreRows>}
  </Drawer>}{open&&selected?.reviewItemId&&<SourceReview item={selected} rpc={rpc} libraryId={selected.libraryId} onClose={()=>setSelected(null)}/>}
- {open&&selected?.questionId&&<ExplorationQuestion initial={selected} rpc={rpc} layout={layout} onClose={()=>setSelected(null)}/>}</>;
+ {open&&selected?.questionId&&<ExplorationQuestion initial={selected} rpc={rpc} layout={layout} onClose={()=>setSelected(null)}/>}</ExplorationDock.Provider>;
 }

@@ -1,3 +1,6 @@
+import {mapMergeSnapshot,importExploration,publishMergeHistory} from './merge.mjs';
+import {createTopicSync} from '../topics/sync.mjs';
+import {createHighlights} from '../highlights.mjs';
 import {randomUUID} from 'node:crypto';
 import {fail,limits,protocolVersion,parseOperation,record as recordSchema,version as versionSchema,head as headSchema,attachment as attachmentSchema,branch as branchSchema,activity as activitySchema} from '../../../../contracts/mobile/v1/schema.mjs';
 import {canonicalJSON,fingerprint,businessFingerprint,contentHash,sha256} from './canonical.mjs';
@@ -7,6 +10,7 @@ import {changes as textChanges} from '../../legacy/content.mjs';
 
 const PAGE_SIZE=100, SNAPSHOT_TTL_MS=24*60*60*1000;
 const entityTypes=['records','heads','versions','activities','links','attachments','provenance','branches'];
+const mergeTypes=[...entityTypes,'themes','highlights','exploration'];
 const now=()=>new Date().toISOString();
 const validUuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const integer=(value,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
@@ -191,8 +195,9 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
     }
   };
   const setupProgress=task=>{
-    const manifest=parse(task.manifest),missingEntities=[],receivedCounts={},receivedDigests={};
-    for(const type of manifest.entityTypes){const rows=db.prepare('SELECT payload FROM sync_setup_items WHERE setup_id=? AND entity_type=? ORDER BY ordinal').all(task.id,type),items=rows.map(row=>parse(row.payload));
+    const manifest=parse(task.manifest),missingEntities=[],receivedCounts={},receivedDigests={},contiguousCounts={};
+    for(const type of manifest.entityTypes){const rows=db.prepare('SELECT ordinal,payload FROM sync_setup_items WHERE setup_id=? AND entity_type=? ORDER BY ordinal').all(task.id,type),items=rows.map(row=>parse(row.payload));
+      const gap=rows.findIndex((row,index)=>row.ordinal!==index);contiguousCounts[type]=gap<0?rows.length:gap;
       receivedCounts[type]=items.length;receivedDigests[type]=fingerprint(items);
       if(items.length!==manifest.counts[type]||receivedDigests[type]!==manifest.entityDigests[type])missingEntities.push({entityType:type,received:items.length,expected:manifest.counts[type],digestMatches:receivedDigests[type]===manifest.entityDigests[type]});
     }
@@ -201,7 +206,7 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
     const missingAttachments=descriptors.filter(item=>!staged.has(blobKey(item.id,item.branchId))).map(item=>item.branchId?`${item.branchId}/${item.id}`:item.id);
     const ready=missingEntities.length===0&&missingAttachments.length===0;
     if(ready&&task.state==='receiving')db.prepare("UPDATE sync_setups SET state='ready',updated_at=? WHERE id=?").run(now(),task.id);
-    return {setupId:task.id,state:ready?'ready':task.state==='ready'?'receiving':task.state,manifestDigest:task.manifest_digest,missingEntities,missingAttachmentIds:missingAttachments,receivedCounts,receivedDigests,leaseExpiresAt:task.lease_expires_at,fencingToken:task.fencing_token};
+    return {setupId:task.id,state:ready?'ready':task.state==='ready'?'receiving':task.state,manifestDigest:task.manifest_digest,missingEntities,missingAttachmentIds:missingAttachments,receivedCounts,receivedDigests,contiguousCounts,leaseExpiresAt:task.lease_expires_at,fencingToken:task.fencing_token};
   };
   const validateSetupItem=(type,item)=>{
     if(type==='records'){const parsed=recordSchema.safeParse(item);if(!parsed.success||parsed.data.sources.map(s=>s.text).join('')!==parsed.data.markdown)fail('VALIDATION_ERROR',{entityType:type});}
@@ -214,7 +219,7 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
     else if(type==='branches'){const parsed=branchSchema.safeParse(item);if(!parsed.success||item.record.id!==item.recordId||item.head.recordId!==item.recordId||!item.versions.some(version=>version.id===item.head.versionId)||item.versions.some(version=>version.recordId!==item.recordId)||item.activities.some(activity=>activity.recordId&&activity.recordId!==item.recordId)||item.attachments.some(attachment=>attachment.recordId!==item.recordId||attachment.branchId!==item.branchId))fail('VALIDATION_ERROR',{entityType:type});}
   };
   const stageSetupItem=(task,entityType,ordinal,item)=>{
-    if(!entityTypes.includes(entityType)||!integer(ordinal))fail('VALIDATION_ERROR');
+    if(!parse(task.manifest).entityTypes.includes(entityType)||!integer(ordinal))fail('VALIDATION_ERROR');
     const count=parse(task.manifest).counts[entityType];if(ordinal>=count)fail('MANIFEST_MISMATCH',{entityType,ordinal});
     validateSetupItem(entityType,item);const payload=canonicalJSON(item),digest=fingerprint(item);
     if(Buffer.byteLength(payload)>limits.maxCanonicalOperationBytes)fail('PAYLOAD_TOO_LARGE');
@@ -225,19 +230,24 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
   return {
     setupBegin(request={}){
       const {setupId,mode,libraryId:sourceLibraryId,sourceEpoch,manifestDigest,manifest,expectedLibraryId,expectedEpoch,targetGeneration}=request;
-      if(!validUuid(setupId)||!['initialize','recover'].includes(mode)||!validUuid(sourceLibraryId)||!validUuid(sourceEpoch)||!validUuid(expectedLibraryId)||!validUuid(expectedEpoch)||!integer(targetGeneration)||!/^([a-f0-9]{64})$/.test(manifestDigest)||!manifest||manifest.protocolVersion!==protocolVersion||manifest.libraryId!==sourceLibraryId||manifest.epoch!==sourceEpoch)fail('VALIDATION_ERROR');
+      if(!validUuid(setupId)||!['initialize','recover','merge'].includes(mode)||!validUuid(sourceLibraryId)||!validUuid(sourceEpoch)||!validUuid(expectedLibraryId)||!validUuid(expectedEpoch)||!integer(targetGeneration)||!/^([a-f0-9]{64})$/.test(manifestDigest)||!manifest||manifest.protocolVersion!==protocolVersion||manifest.libraryId!==sourceLibraryId||manifest.epoch!==sourceEpoch)fail('VALIDATION_ERROR');
       const manifestCore={...manifest};delete manifestCore.manifestDigest;
-      if(fingerprint(manifestCore)!==manifestDigest||!Array.isArray(manifest.entityTypes)||manifest.entityTypes.join(',')!==entityTypes.join(',')||!manifest.counts||!manifest.entityDigests)fail('MANIFEST_MISMATCH');
-      for(const type of entityTypes)if(!integer(manifest.counts[type])||!/^([a-f0-9]{64})$/.test(manifest.entityDigests[type]))fail('MANIFEST_MISMATCH',{entityType:type});
+      if(fingerprint(manifestCore)!==manifestDigest||!Array.isArray(manifest.entityTypes)||manifest.entityTypes.join(',')!==(mode==='merge'?mergeTypes:entityTypes).join(',')||!manifest.counts||!manifest.entityDigests)fail('MANIFEST_MISMATCH');
+      for(const type of manifest.entityTypes)if(!integer(manifest.counts[type])||!/^([a-f0-9]{64})$/.test(manifest.entityDigests[type]))fail('MANIFEST_MISMATCH',{entityType:type});
       const requestHash=fingerprint({setupId,mode,libraryId:sourceLibraryId,sourceEpoch,manifestDigest,expectedLibraryId,expectedEpoch,targetGeneration});
       return db.transaction(()=>{
         const prior=db.prepare('SELECT * FROM sync_setups WHERE id=?').get(setupId);
-        if(prior){if(prior.owner_id!==ownerId||prior.request_fingerprint!==requestHash)fail('OPERATION_REUSED');return prior.result?parse(prior.result):setupProgress(prior);}
+        if(prior){if(prior.owner_id!==ownerId||prior.request_fingerprint!==requestHash)fail('OPERATION_REUSED');return prior.result?parse(prior.result):prior.state==='aborted'?{setupId,state:'aborted'}:setupProgress(prior);}
         const active=db.prepare("SELECT * FROM sync_setups WHERE state IN ('receiving','ready') ORDER BY created_at LIMIT 1").get();
         if(active&&Date.parse(active.lease_expires_at)>Date.now())fail('SETUP_TARGET_BUSY',{setupId:active.id,leaseExpiresAt:active.lease_expires_at});
         if(active)db.prepare("UPDATE sync_setups SET state='aborted',updated_at=? WHERE id=?").run(now(),active.id);
         const currentGeneration=Number(syncMeta('sync_target_generation')??'0');
         if(currentGeneration!==targetGeneration||libraryId()!==expectedLibraryId||epoch()!==expectedEpoch)fail('SETUP_TARGET_CHANGED',{targetGeneration:currentGeneration,libraryId:libraryId(),epoch:epoch()});
+        if(mode==='merge'){
+          if(sourceLibraryId===expectedLibraryId)fail('LIBRARY_MISMATCH');
+          const committed=db.prepare("SELECT id FROM sync_setups WHERE mode='merge' AND library_id=? AND expected_library_id=? AND state='committed'").get(sourceLibraryId,expectedLibraryId);
+          if(committed)fail('OPERATION_REUSED',{setupId:committed.id});
+        }
         if(mode==='initialize'&&db.prepare('SELECT 1 FROM records LIMIT 1').get())fail('SETUP_TARGET_NOT_EMPTY');
         if(mode==='recover'&&sourceLibraryId!==expectedLibraryId)fail('LIBRARY_MISMATCH');
         const token=Number(syncMeta('sync_fencing_token')??'0')+1,at=now(),expires=new Date(Date.now()+120_000).toISOString();
@@ -249,7 +259,7 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
     },
     setupPage(request={}){
       const task=setupTask(request),{entityType,startOrdinal,items}=request;if(task.state==='committed')fail('SETUP_ALREADY_COMMITTED');
-      if(!entityTypes.includes(entityType)||!integer(startOrdinal)||!Array.isArray(items)||items.length<1||items.length>PAGE_SIZE)fail('VALIDATION_ERROR');
+      if(!parse(task.manifest).entityTypes.includes(entityType)||!integer(startOrdinal)||!Array.isArray(items)||items.length<1||items.length>PAGE_SIZE)fail('VALIDATION_ERROR');
       const manifest=parse(task.manifest),count=manifest.counts[entityType];if(startOrdinal+items.length>count)fail('MANIFEST_MISMATCH',{entityType});
       const bytes=Buffer.byteLength(canonicalJSON(items));if(bytes>limits.maxRequestBytes)fail('PAYLOAD_TOO_LARGE',{byteLength:bytes});
       return db.transaction(()=>{
@@ -261,7 +271,7 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
     },
     setupPayloadCheck(request={}){
       const task=setupTask(request),{entityType,ordinal}=request;if(task.state==='committed')fail('SETUP_ALREADY_COMMITTED');
-      if(!entityTypes.includes(entityType)||!integer(ordinal)||ordinal>=parse(task.manifest).counts[entityType])fail('VALIDATION_ERROR');
+      if(!parse(task.manifest).entityTypes.includes(entityType)||!integer(ordinal)||ordinal>=parse(task.manifest).counts[entityType])fail('VALIDATION_ERROR');
       return {setupId:task.id,entityType,ordinal,accepted:true};
     },
     setupPayloadStore(request={}){
@@ -272,7 +282,7 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
     setupLease(request={}){
       return db.transaction(()=>{
         const task=setupTask(request,{allowExpired:true});if(task.state==='committed')return {setupId:task.id,state:'committed',result:parse(task.result)};
-        if(Number(syncMeta('sync_target_generation')??'0')!==task.target_generation||libraryId()!==task.expected_library_id||epoch()!==task.expected_epoch||currentCursor()!==task.target_cursor)fail('SETUP_TARGET_CHANGED',{targetGeneration:Number(syncMeta('sync_target_generation')??'0'),cursor:currentCursor(),expectedCursor:task.target_cursor});
+        if(Number(syncMeta('sync_target_generation')??'0')!==task.target_generation||libraryId()!==task.expected_library_id||epoch()!==task.expected_epoch||task.mode!=='merge'&&currentCursor()!==task.target_cursor)fail('SETUP_TARGET_CHANGED',{targetGeneration:Number(syncMeta('sync_target_generation')??'0'),cursor:currentCursor(),expectedCursor:task.target_cursor});
         const expired=Date.parse(task.lease_expires_at)<=Date.now(),token=expired?Number(syncMeta('sync_fencing_token')??'0')+1:task.fencing_token;
         if(expired)db.prepare("INSERT INTO meta(key,value) VALUES('sync_fencing_token',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(token));
         const expires=new Date(Date.now()+120_000).toISOString();db.prepare('UPDATE sync_setups SET fencing_token=?,lease_expires_at=?,updated_at=? WHERE id=?').run(token,expires,now(),task.id);
@@ -300,9 +310,11 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
       return db.transaction(()=>{
         const task=setupTask(request);if(task.state==='committed')return parse(task.result);
         const progress=setupProgress(task);if(progress.state!=='ready')fail('SETUP_NOT_READY',{missingEntities:progress.missingEntities,missingAttachmentIds:progress.missingAttachmentIds});
-        if(Number(syncMeta('sync_target_generation')??'0')!==task.target_generation||libraryId()!==task.expected_library_id||epoch()!==task.expected_epoch||currentCursor()!==task.target_cursor)fail('SETUP_TARGET_CHANGED',{targetGeneration:Number(syncMeta('sync_target_generation')??'0'),cursor:currentCursor(),expectedCursor:task.target_cursor});
+        if(Number(syncMeta('sync_target_generation')??'0')!==task.target_generation||libraryId()!==task.expected_library_id||epoch()!==task.expected_epoch||task.mode!=='merge'&&currentCursor()!==task.target_cursor)fail('SETUP_TARGET_CHANGED',{targetGeneration:Number(syncMeta('sync_target_generation')??'0'),cursor:currentCursor(),expectedCursor:task.target_cursor});
         const manifest=parse(task.manifest),entities={};
-        for(const type of entityTypes)entities[type]=db.prepare('SELECT payload FROM sync_setup_items WHERE setup_id=? AND entity_type=? ORDER BY ordinal').all(task.id,type).map(row=>parse(row.payload));
+        for(const type of manifest.entityTypes)entities[type]=db.prepare('SELECT payload FROM sync_setup_items WHERE setup_id=? AND entity_type=? ORDER BY ordinal').all(task.id,type).map(row=>parse(row.payload));
+        const merging=task.mode==='merge';
+        const {mapped,ids}=merging?mapMergeSnapshot(db,entities,task.library_id,libraryId()):{mapped:id=>id,ids:new Map()};
         const records=new Map(entities.records.map(item=>{const valid=recordSchema.safeParse(item);if(!valid.success)fail('VALIDATION_ERROR',{entityType:'records'});return [item.id,item];}));
         const heads=new Map(entities.heads.map(item=>[item.recordId,item]));
         const versionsByRecord=new Map();for(const version of entities.versions){let list=versionsByRecord.get(version.recordId);if(!list)versionsByRecord.set(version.recordId,list=[]);list.push(version);}
@@ -320,14 +332,17 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
         for(const link of entities.links){const article=records.get(link.articleId),material=records.get(link.materialId);if(!article||article.kind!=='article'||!material||material.kind==='article')fail('VALIDATION_ERROR',{entityType:'links'});}
         for(const record of entities.records){const linked=entities.links.filter(link=>link.articleId===record.id).map(link=>link.materialId).sort(),declared=[...record.sourceIds].sort();if(record.kind==='article'&&JSON.stringify(linked)!==JSON.stringify(declared)||record.kind!=='article'&&record.sourceIds.length)fail('MANIFEST_MISMATCH',{recordId:record.id,field:'sourceIds'});}
         for(const activity of entities.activities){const parsed=activitySchema.safeParse(activity);if(!parsed.success||!records.has(activity.recordId)||activity.afterSegments.map(s=>s.text).join('')===''&&activity.afterHash!==contentHash('',[])||activity.afterHash!==contentHash(activity.afterSegments.map(s=>s.text).join(''),activity.afterSegments))fail('VALIDATION_ERROR',{entityType:'activities',activityId:activity.activityId});}
-        const blobs=new Map(db.prepare('SELECT * FROM sync_setup_blobs WHERE setup_id=?').all(task.id).map(row=>[blobKey(row.attachment_id,row.branch_id),row]));
+        const blobs=new Map(db.prepare('SELECT * FROM sync_setup_blobs WHERE setup_id=?').all(task.id).map(row=>[blobKey(mapped(row.attachment_id),mapped(row.branch_id)),{...row,record_id:mapped(row.record_id)}]));
         for(const attachment of entities.attachments){const blob=blobs.get(blobKey(attachment.id,attachment.branchId));if(!records.has(attachment.recordId)||attachment.branchId&&!entities.branches.some(branch=>branch.branchId===attachment.branchId&&branch.recordId===attachment.recordId)||!blob||blob.record_id!==attachment.recordId||blob.name!==attachment.name||blob.digest!==attachment.hash||blob.byte_length!==attachment.byteLength||hash(blob.data)!==attachment.hash)fail('SETUP_NOT_READY',{attachmentId:attachment.id,branchId:attachment.branchId??null});}
         for(const record of records.values())for(const descriptor of record.attachmentDescriptors)if(!entities.attachments.some(item=>item.id===descriptor.id&&item.recordId===record.id&&item.hash===descriptor.hash&&item.byteLength===descriptor.byteLength&&item.name===descriptor.name))fail('MANIFEST_MISMATCH',{recordId:record.id,attachmentId:descriptor.id});
-        if(task.library_id!==libraryId())db.exec('DELETE FROM topic_sync_heads WHERE deleted=1; DELETE FROM topic_sync_receipts');
-        const targetGeneration=task.target_generation+1,newEpoch=randomUUID(),serverId=syncMeta('sync_server_id');
-        for(const table of ['annotation_relations','conversation_sources','links','versions','edits','attachments','imports','record_dates','dsh_record_sources','record_sources','external_sources','sync_changes','sync_activities','sync_journal_inputs','sync_record_sources','sync_version_sources','sync_version_parents','sync_provenance','sync_branch_blobs','sync_branches','sync_acks','sync_manifests','sync_snapshots'])db.prepare(`DELETE FROM ${table}`).run();
-        db.prepare('DELETE FROM records').run();db.prepare('DELETE FROM sync_snapshot_items').run();
-        db.prepare("UPDATE meta SET value=? WHERE key='sync_library_id'").run(task.library_id);db.prepare("UPDATE meta SET value=? WHERE key='sync_epoch'").run(newEpoch);db.prepare("INSERT INTO meta(key,value) VALUES('sync_target_generation',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(targetGeneration));
+        const targetGeneration=task.target_generation+(merging?0:1);
+        const newEpoch=merging?epoch():randomUUID(),serverId=syncMeta('sync_server_id');
+        if(!merging){
+          if(task.library_id!==libraryId())db.exec('DELETE FROM topic_sync_heads WHERE deleted=1; DELETE FROM topic_sync_receipts');
+          for(const table of ['annotation_relations','conversation_sources','links','versions','edits','attachments','imports','record_dates','dsh_record_sources','record_sources','external_sources','sync_changes','sync_activities','sync_journal_inputs','sync_record_sources','sync_version_sources','sync_version_parents','sync_provenance','sync_branch_blobs','sync_branches','sync_acks','sync_manifests','sync_snapshots'])db.prepare(`DELETE FROM ${table}`).run();
+          db.prepare('DELETE FROM records').run();db.prepare('DELETE FROM sync_snapshot_items').run();
+          db.prepare("UPDATE meta SET value=? WHERE key='sync_library_id'").run(task.library_id);db.prepare("UPDATE meta SET value=? WHERE key='sync_epoch'").run(newEpoch);db.prepare("INSERT INTO meta(key,value) VALUES('sync_target_generation',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(targetGeneration));
+        }
         const insertRecord=db.prepare('INSERT INTO records(id,kind,title,doc,body,origin,url,annotation,stage,revision,created,updated,deleted,processing,created_by_device) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
         for(const record of entities.records){const head=heads.get(record.id),version=versionsById.get(head.versionId),doc=version.doc,body=readDoc(doc,record.origin).text;
           insertRecord.run(record.id,record.kind,record.title,JSON.stringify(doc),body,record.origin,record.url,record.annotation,record.stage,head.revision,record.createdAt,record.updatedAt,Number(head.deleted),record.processing,record.createdByDevice);
@@ -353,9 +368,49 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
           for(const source of data?.externalSources??[])db.prepare('INSERT INTO external_sources VALUES(?,?,?,?,?,?,?,?,?)').run(randomUUID(),record.id,source.sourceServerId??'remote',source.clientName??'远端来源',source.action??'sync',source.sessionId??'',source.messageId??'','',source.occurredAt??now());
         }
         for(const branch of entities.branches){const payload=canonicalJSON(branch);db.prepare('INSERT INTO sync_branches VALUES(?,?,?,?,?,?,?,?,?,?)').run(branch.branchId,branch.recordId,branch.state,branch.sourceServerId,branch.sourceEpoch,branch.sourceDeviceId,branch.manifestDigest,payload,branch.createdAt,now());for(const attachment of branch.attachments){const blob=blobs.get(blobKey(attachment.id,branch.branchId));db.prepare('INSERT INTO sync_branch_blobs VALUES(?,?,?,?,?,?)').run(branch.branchId,attachment.id,attachment.name,attachment.hash,attachment.byteLength,blob.data);}}
-        for(const record of entities.records)appendSyncChange(record.id,'restore',{createActivity:false,preserveSources:true});
-        consolidateJournals();
-        const result={setupId:task.id,state:'committed',libraryId:task.library_id,serverId,epoch:newEpoch,sourceEpoch:task.source_epoch,targetGeneration,highWatermark:currentCursor(),records:entities.records.length,versions:entities.versions.length,activities:entities.activities.length,attachments:entities.attachments.length};
+        if(merging){
+          const groupedActivities=Map.groupBy(entities.activities,a=>a.recordId);
+          const groupedLinks=Map.groupBy(entities.links,l=>l.articleId);
+          for(const record of entities.records){
+            const activities=groupedActivities.get(record.id)??[];
+            publishMergeHistory(db,record,versionsByRecord.get(record.id),activities,groupedLinks.get(record.id)??[],heads.get(record.id));
+            projectActivitiesToEdits(record.id,activities);
+          }
+          const mergedDays=new Map();
+          consolidateJournals(new Set(records.keys()),(source,dest)=>mergedDays.set(source.id,dest));
+          importExploration(db,entities.exploration,task.library_id);
+          const topics=createTopicSync(db);
+          for(const theme of entities.themes){
+            const updated=theme.updated??'1970-01-01T00:00:00.000Z';
+            const add=theme.members.map(member=>{
+              if(member.sourceLibraryId!==task.library_id)return member;
+              const value={...member,sourceLibraryId:libraryId()};
+              const dest=mergedDays.get(member.sourceRecordId);
+              if(!dest||member.sourceBlocked||member.field!=='body'||!member.quote)return value;
+              const old=records.get(member.sourceRecordId).markdown,body=markdownSource(dest.doc);
+              const start=body.length-old.length+member.start;
+              if(!body.endsWith(old)||!old.startsWith(member.quote,member.start))return value;
+              return {...value,sourceRecordId:dest.id,sourceRevision:dest.revision,whole:false,start,end:start+member.quote.length,
+                prefix:body.slice(Math.max(0,start-64),start),suffix:body.slice(start+member.quote.length,start+member.quote.length+64)};
+            });
+            const reply=topics.apply({epoch:newEpoch,deviceId:task.library_id,libraryId:libraryId()},
+              {...theme,expectedRevision:0,operationId:randomUUID(),updated,titleUpdated:theme.titleUpdated??updated,summaryUpdated:theme.summaryUpdated??updated,add,remove:[]});
+            if(reply.stale)fail('OPERATION_REUSED',{themeId:theme.id});
+          }
+          const highlights=createHighlights(db,get);
+          for(const row of entities.highlights){
+            if(!records.has(row.recordId))fail('MANIFEST_MISMATCH',{recordId:row.recordId});
+            highlights.merge(row);
+          }
+        }else{
+          for(const record of entities.records)appendSyncChange(record.id,'restore',{createActivity:false,preserveSources:true});
+          consolidateJournals();
+        }
+        if(merging){
+          const mapping=db.prepare('INSERT INTO sync_merge_mapping(source_library,target_library,source_id,target_id) VALUES(?,?,?,?)');
+          for(const [source,destination] of ids)mapping.run(task.library_id,libraryId(),source,destination);
+        }
+        const result={setupId:task.id,state:'committed',libraryId:libraryId(),serverId,epoch:newEpoch,sourceEpoch:task.source_epoch,targetGeneration,highWatermark:currentCursor(),records:entities.records.length,versions:entities.versions.length,activities:entities.activities.length,attachments:entities.attachments.length};
         db.prepare("UPDATE sync_setups SET state='committed',result=?,updated_at=? WHERE id=?").run(JSON.stringify(result),now(),task.id);return result;
       })();
     },
@@ -502,9 +557,9 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
       if(requestedVersion!==protocolVersion)fail('PROTOCOL_UNSUPPORTED',{supported:protocolVersion});
       const currentLibraryId=libraryId(),currentEpoch=epoch();
       const activeSetup=db.prepare("SELECT id,state FROM sync_setups WHERE state IN ('receiving','ready') ORDER BY created_at LIMIT 1").get();
-      return {serverId:syncMeta('sync_server_id')??currentLibraryId,libraryId:currentLibraryId,epoch:currentEpoch,revision:currentCursor(),targetGeneration:Number(syncMeta('sync_target_generation')??'0'),protocolVersion,setupState:activeSetup?.state??'ready',activeSetupId:activeSetup?.id??null,capabilities:{annotationDocuments:true,dailyJournal:true,fullLibrary:true,bootstrap:true,changes:true,push:true,receipts:true,ack:true,blobs:true,operationPayloads:true,snapshotReferences:true,setup:true,reconcile:true,maxBatchOperations:limits.maxBatchOperations,maxRequestBytes:limits.maxRequestBytes,maxInlineBytes:limits.maxInlineBytes,maxPartBytes:limits.maxPartBytes,maxCanonicalOperationBytes:limits.maxCanonicalOperationBytes,encodingVersion:'shiwen-json-v1',cursorVersion:1,snapshotTtlSeconds:Math.floor(SNAPSHOT_TTL_MS/1000)}};
+      return {serverId:syncMeta('sync_server_id')??currentLibraryId,libraryId:currentLibraryId,epoch:currentEpoch,revision:currentCursor(),targetGeneration:Number(syncMeta('sync_target_generation')??'0'),protocolVersion,setupState:activeSetup?.state??'ready',activeSetupId:activeSetup?.id??null,capabilities:{libraryMerge:true,annotationDocuments:true,dailyJournal:true,fullLibrary:true,bootstrap:true,changes:true,push:true,receipts:true,ack:true,blobs:true,operationPayloads:true,snapshotReferences:true,setup:true,reconcile:true,maxBatchOperations:limits.maxBatchOperations,maxRequestBytes:limits.maxRequestBytes,maxInlineBytes:limits.maxInlineBytes,maxPartBytes:limits.maxPartBytes,maxCanonicalOperationBytes:limits.maxCanonicalOperationBytes,encodingVersion:'shiwen-json-v1',cursorVersion:1,snapshotTtlSeconds:Math.floor(SNAPSHOT_TTL_MS/1000)}};
     },
-    bootstrapBegin({libraryId:requestedLibrary,epoch:requestedEpoch,deviceId}={}){
+    bootstrapBegin({libraryId:requestedLibrary,epoch:requestedEpoch,deviceId,mergePreview=false}={}){
       const identity=assertLibrary({libraryId:requestedLibrary,epoch:requestedEpoch});validateDevice(deviceId);
       const snapshotId=randomUUID(),created=Date.now(),expires=new Date(created+SNAPSHOT_TTL_MS).toISOString();
       return db.transaction(()=>{
@@ -518,7 +573,10 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
         db.prepare('INSERT INTO sync_snapshots VALUES(?,?,?,?,?)').run(snapshotId,highWatermark,JSON.stringify({...manifest,manifestDigest}),new Date(created).toISOString(),expires);
         const insert=db.prepare('INSERT INTO sync_snapshot_items VALUES(?,?,?,?)');
         for(const type of entityTypes)entities[type].forEach((item,index)=>insert.run(snapshotId,type,index,canonicalJSON(item)));
-        return {snapshotId,highWatermark,expiresAt:expires,manifest:{...manifest,manifestDigest}};
+        const preview=mergePreview===true?{journalDays:entities.records.filter(r=>!r.deleted&&r.kind==='journal'&&r.contentDay).map(r=>r.contentDay),
+          attachmentBytes:entities.attachments.reduce((sum,r)=>sum+r.byteLength,0),trash:entities.records.filter(r=>r.deleted).length,
+          syncedDevices:db.prepare('SELECT count(*) AS n FROM sync_acks WHERE device_id<>?').get(deviceId).n}:undefined;
+        return {snapshotId,highWatermark,expiresAt:expires,manifest:{...manifest,manifestDigest},...(preview?{preview}:{})};
       })();
     },
     bootstrapPage({snapshotId,entityType,pageToken=null,limit=PAGE_SIZE}={}){
@@ -548,7 +606,8 @@ export function createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appe
             sources:storedSources?.markdown===markdown?parse(storedSources.sources):markdownSegments(doc,record.origin??'unknown'),
             parentVersionIds:parents?parse(parents.parents):[],title:storedVersion.title,createdAt:storedVersion.at,reason:storedVersion.reason};
         }
-        return {seq:row.seq,changeId:row.change_id,recordId:row.record_id,versionId:row.version_id,action:row.action,revision:row.revision,record,version,activities,links:parse(row.links),provenance:recordProvenance(record)};
+        const branches=row.action==='restore'?db.prepare('SELECT payload FROM sync_branches WHERE record_id=?').all(row.record_id).map(b=>parse(b.payload)):[];
+        return {seq:row.seq,changeId:row.change_id,recordId:row.record_id,versionId:row.version_id,action:row.action,revision:row.revision,record,version,activities,...(branches.length?{branches}:{}),links:parse(row.links),provenance:recordProvenance(record)};
       });
       const nextCursor=events.length?events.at(-1).seq:cursor;
       return {events,nextCursor,hasMore:nextCursor<highWatermark,highWatermark};

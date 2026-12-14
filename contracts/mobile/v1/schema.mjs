@@ -60,7 +60,7 @@ export const push = object({libraryId: uuid, epoch: uuid, deviceId: uuid,
   operations: z.array(pushItem).min(1).max(limits.maxBatchOperations)});
 export const receipts = object({libraryId: uuid, epoch: uuid, deviceId: uuid,
   operationIds: z.array(uuid).min(1).max(limits.maxBatchOperations)});
-export const setup = object({setupId: uuid, mode: z.enum(['initialize', 'recover']), libraryId: uuid,
+export const setup = object({setupId: uuid, mode: z.enum(['initialize', 'recover', 'merge']), libraryId: uuid,
   targetGeneration: integer, expectedLibraryId: uuid.nullable(), expectedEpoch: uuid.nullable(),
   sourceEpoch: uuid.nullable(), manifestDigest: digest});
 export const reconcile = object({taskId: uuid, mode: z.enum(['coordinator-recovery', 'device-restore']),

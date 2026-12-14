@@ -122,3 +122,41 @@ test('CLI 文件输入和真实 MCP stdio 工具发现、写入、读取、撤�
  store.externalClientRevoke({id:issued.id});const refused=await client.callTool({name:'shiwen_read',arguments:{id:saved.id}});assert.equal(refused.isError,true);
  await client.close();
 });
+
+test('weekly writing shares the homepage topic through the MCP stdio bridge',async t=>{
+ const {root,store}=await setup(t),expectedLibraryId=store.themeContext().libraryId;
+ const issued=store.externalClientCreate({name:'External Agent',scopes:['create','read','update']});
+ const tokenFile=join(root,'token');await writeFile(tokenFile,issued.token,{mode:0o600});
+ const cli=resolve('integration/cli.mjs'),env={...process.env,SHIWEN_ROOT_DIR:root,SHIWEN_TOKEN_FILE:tokenFile};
+ const {Client}=await import('@modelcontextprotocol/client');const {StdioClientTransport}=await import('@modelcontextprotocol/client/stdio');
+ const transport=new StdioClientTransport({command:process.execPath,args:[cli,'mcp'],env,stderr:'pipe'});
+ const client=new Client({name:'shiwen-integration-test',version:'1.0.0'});t.after(()=>client.close());
+ await client.connect(transport);
+ const invoke=async(name,args)=>{
+  const response=await client.callTool({name,arguments:args});
+  assert.ok(!response.isError,JSON.stringify(response.content));
+  return JSON.parse(response.content[0].text);
+ };
+ const week={week:'2026-11-30',expectedLibraryId};
+ assert.equal((await invoke('shiwen_weekly_read',{week:week.week})).theme,null);
+ await invoke('shiwen_weekly_start',{...week,requestId:'weekly-start',title:'如何坚持阅读'});
+ const note={...week,requestId:'weekly-note',body:'把书放在桌上。',origin:'personal'};
+ const weeklyNote=await invoke('shiwen_weekly_note',note);
+ assert.deepEqual(await invoke('shiwen_weekly_note',note),weeklyNote);
+ const desktopWeek=store.themeWeekRead(week).theme;
+ assert.equal(desktopWeek.members[0].sourceRecordId,weeklyNote.id);
+ const page=await invoke('shiwen_weekly_read',week);
+ assert.equal(page.members[0].memberId,desktopWeek.members[0].id);
+ const draftArgs={...week,requestId:'weekly-draft',memberIds:[page.members[0].memberId]};
+ const weeklyDraft=await invoke('shiwen_weekly_draft',draftArgs);
+ assert.deepEqual(await invoke('shiwen_weekly_draft',draftArgs),weeklyDraft);
+ assert.deepEqual(store.get(weeklyDraft.id).sourceIds,[weeklyNote.id]);
+ assert.equal(store.get(weeklyDraft.id).body,note.body);
+ assert.equal(store.get(weeklyNote.id).externalSources[0].client_name,'External Agent');
+ assert.equal((await client.callTool({name:'shiwen_weekly_read',arguments:{...week,revision:page.theme.revision}})).isError,true);
+ for(const scopes of [['read','create'],['read','update'],['create','update']]){
+  const limited=store.externalClientCreate({name:'Weekly permissions',scopes});
+  assert.ok(!store.externalCatalog(limited).some(t=>t.name==='shiwen_weekly_note'));
+  assert.throws(()=>store.externalCall(limited,'shiwen_weekly_note',note),/权限/);
+ }
+});

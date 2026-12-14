@@ -1,0 +1,4 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:targetCellWidth="1" android:targetCellHeight="1"
+    android:minWidth="@dimen/quick_note_icon_size" android:minHeight="@dimen/quick_note_icon_size" android:updatePeriodMillis="0"
+    android:previewLayout="@layout/quick_note_widget" android:initialLayout="@layout/quick_note_widget" android:widgetCategory="home_screen" />

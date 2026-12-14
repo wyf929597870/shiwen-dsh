@@ -31,6 +31,7 @@ const schema=`
     candidates TEXT NOT NULL,revision INTEGER NOT NULL,resolution TEXT,UNIQUE(actor,item));
   CREATE TABLE IF NOT EXISTS exploration_responses(
     question TEXT NOT NULL REFERENCES exploration_questions(id),record TEXT NOT NULL,PRIMARY KEY(question,record));
+  CREATE INDEX IF NOT EXISTS exploration_response_record ON exploration_responses(record);
   CREATE TABLE IF NOT EXISTS exploration_clues(
     question TEXT NOT NULL REFERENCES exploration_questions(id),record TEXT NOT NULL,revision INTEGER NOT NULL,
     wording TEXT NOT NULL,passage TEXT NOT NULL,dismissed INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(question,record));
@@ -398,6 +399,14 @@ export function createExplorationStore(db,api){
     if(!scopes.includes('read')||!scopes.includes(def.permission)||(name==='shiwen_exploration_respond'&&a.body!==undefined&&!scopes.includes('create')))
       fail('permission_denied','当前凭据权限不足');
     checkLibrary(a.expectedLibraryId);
+    if(name==='shiwen_exploration_questions_for_response'){
+      const links=all('SELECT question FROM exploration_responses WHERE record=? ORDER BY linked_at DESC,question',a.recordId);
+      const ids=new Set(links.map(link=>duplicates.canonical(link.question)));
+      return {items:Array.from(ids,id=>{
+        const q=row(id);
+        return {questionId:id,text:q.wording??q.original};
+      })};
+    }
     if(name==='shiwen_exploration_list')return list(a);
     if(name==='shiwen_exploration_read')return a.reviewItemId?reviewDetail(get('SELECT * FROM exploration_reviews WHERE id=?',a.reviewItemId)):detail(row(a.questionId));
     if(name==='shiwen_exploration_settings'&&a.enabled===undefined&&a.model===undefined)return discovery.settings();

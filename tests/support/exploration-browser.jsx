@@ -1,5 +1,6 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
+import {AnsweredQuestions} from '../../plugins/workbench/src/Exploration.jsx';
 import {Recommendations,WeeklyOpen} from '../../plugins/workbench/src/Recommendations.jsx';
 
 async function rpc(method,args={}){
@@ -59,5 +60,15 @@ const click=async label=>(await until(()=>buttons().filter(b=>!b.disabled&&b.tex
  if(!active().textContent.includes('今天回来读了两页。'))throw Error('结果没有回到当前探索');
  await click('略过');await until(()=>buttons().some(b=>b.textContent==='撤销略过'));
  await click('关闭 ×');await until(()=>!document.querySelector('.sw-daily .sw-rec-card'));
+ const {libraryId}=await rpc('themeContext');
+ const all=await rpc('shiwen_exploration_list',{expectedLibraryId:libraryId,view:'all'});
+ const original=all.items.find(q=>q.text==='阅读被打断后怎么办？');
+ const reply=original.responses.find(r=>r.preview==='我把书留在刚才那一页。');
+ const container=document.createElement('div');document.body.append(container);
+ createRoot(container).render(<AnsweredQuestions recordId={reply.recordId} libraryId={libraryId} rpc={rpc} t={zh=>zh} layout={{}}/>);
+ (await until(()=>container.querySelector('.sw-answered-questions > button'))).click();
+ await until(()=>document.querySelector('dialog[open] h2')?.textContent===original.text);
+ await click('关闭 ×');
+ await until(()=>!document.querySelector('dialog[open]'));
  document.querySelector('#result').textContent='passed';
 })().catch(e=>document.querySelector('#result').textContent=e.message);

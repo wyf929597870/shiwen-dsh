@@ -47,14 +47,21 @@ body {
   }
   .sw-desktop-bar {
     position: absolute; inset: var(--dsh-windows-titlebar-height, 0px) 0 auto;
-    height: 40px; display: flex; align-items: center; justify-content: center;
+    height: 40px; display: grid; grid-template-columns: 1fr min(55%, 960px) 1fr; align-items: center;
     background: color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent); border-bottom: 1px solid var(--dsw-alias-border-l1);
     color: var(--dsw-alias-label-primary); font: 13px var(--dsw-font-family);
     -webkit-app-region: drag;
   }
   .sw-desktop-bar button { font: inherit; color: inherit; cursor: pointer; -webkit-app-region: no-drag; }
+  .sw-bar-activity {
+    grid-column: 1; grid-row: 1; min-width: 0; margin-inline: 8px 12px;
+    text-align: end; font-size: 12px; line-height: 16px;
+    font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary);
+  }
+  .sw-bar-activity span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sw-bar-activity:not(:empty) { -webkit-app-region: no-drag; justify-self: end; max-width: calc(100% - 20px); }
   .sw-bar-search {
-    position: relative; width: min(55%, 960px); -webkit-app-region: no-drag;
+    grid-column: 2; grid-row: 1; position: relative; -webkit-app-region: no-drag;
   }
   .sw-bar-search-field {
     position: relative; display: flex; align-items: center;

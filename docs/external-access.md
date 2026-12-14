@@ -157,3 +157,10 @@ CLI 可使用 `shiwen-bridge upload-image ./photo.png` 上传，命令输出附�
 | 略过、纠错、撤销 | 同一反馈工具传 skip、reject_relation 或 undo。纠错指定 relationId 和原关系完整 quoteIds，可附 reason。调用 `shiwen_recommendation_feedback_list` 找到 feedbackId，再用当前卡版本撤销该事件。反馈写入需 read＋update。 |
 
 冲突返回 `revision_conflict` 和当前版本。切库返回 `library_changed`，重新获取资料库上下文；短期结果过期返回 `result_expired`，需要重新分析。先修正权限再重试 `permission_denied`；撤销的凭据需重新授权。仅在重新确认有效来源后补写 source_changed 的条目。分页继续传上次的 nextCursor。
+
+
+## 本周主题
+
+`shiwen_weekly_read` 按周一日期读取首页主题，返回资料库 ID、主题版本、成员预览和下一页游标。成员带有片段 ID、原文记录 ID 与可选状态。后续页携带首屏版本，主题变化时从头读取。
+
+`shiwen_weekly_start` 设定题目，`shiwen_weekly_note` 原子地保存用户原话并加入主题，`shiwen_weekly_draft` 按所选成员 ID 的顺序从原句生成带出处的文章。三个写入工具都需要 `week`、`expectedLibraryId` 和独立的 `requestId`。超时原样重试可取得同一回执。定题需要 read、create；记想法和建草稿还需要 update 来修改主题成员。

@@ -100,6 +100,23 @@ test('安排 4→7，回应重试保留原文，来源部分和全部失效',t=>
  assert.deepEqual(f.feed('daily')[0].sources.map(s=>s.recordId),[b.recordId]);
  f.store.remove({id:b.recordId,revision:b.revision});assert.deepEqual(f.feed('daily'),[]);assert.deepEqual(f.feed('week'),[]);
 });
+test('从自由书写反查所有回答过的问题，合并及撤销后也能定位',t=>{
+ const f=fixture(t),source=f.record('阅读被打断时，我停在这一页。');
+ const first=f.suggest('如何继续阅读？',[source]).questionId;
+ const other=f.suggest('怎样接着阅读？',[source]).questionId;
+ const recordId=randomUUID();
+ const links=id=>f.call('exploration_questions_for_response',{...f.library,recordId:id}).items;
+ f.write('respond',{questionId:other,expectedRevision:f.read(other).revision,responseRecordId:recordId,body:'我先放一张书签。'});
+ assert.deepEqual(links(source.recordId),[]);
+ assert.deepEqual(links(recordId),[{questionId:other,text:'怎样接着阅读？'}]);
+ f.write('respond',{questionId:first,expectedRevision:f.read(first).revision,responseRecordId:recordId,sourceRevision:1});
+ assert.deepEqual(new Set(links(recordId).map(item=>item.questionId)),new Set([other,first]));
+ const merged=f.review(f.read(other),'merge',{targetQuestionId:first,expectedTargetRevision:f.read(first).revision});
+ assert.deepEqual(links(recordId),[{questionId:first,text:'如何继续阅读？'}]);
+ const old=merged.mergedQuestions.find(item=>item.questionId===other);
+ f.write('review',{questionId:other,expectedRevision:old.revision,targetQuestionId:first,expectedTargetRevision:merged.revision,decisionId:old.decisionId,action:'undo_merge'});
+ assert.equal(links(recordId).length,2);
+});
 test('库本地日期在周一午夜切换',()=>{
  assert.deepEqual(periodKeys(new Date('2026-11-22T15:59:59Z'),'Asia/Shanghai'),{day:'2026-11-22',week:'2026-11-16'});
  assert.deepEqual(periodKeys(new Date('2026-11-22T16:00:00Z'),'Asia/Shanghai'),{day:'2026-11-23',week:'2026-11-23'});
@@ -185,7 +202,9 @@ test('历史批注和外部引文归入同题；排除正文示例和代码块�
   body:'## 待探索\n- '+text+'\n\n## 其他\n- 不属于问题。',requestId:'annotation'});
  const input=f.suggest(text,[{...a,quote:'留在原地'}]);f.review(f.read(input.questionId),'skip');
  const first=f.write('import',{mode:'history'}),second=f.write('import',{mode:'history'});
+ assert.equal(f.store.exploration.discovery.activeMode(),'history');
  assert.equal(first.jobId,second.jobId);assert.equal((await waitJob(f,first.jobId)).status,'ready');
+ assert.equal(f.store.exploration.discovery.activeMode(),null);
  assert.equal(f.list('all').length,1);assert.equal(f.read(input.questionId).sources.length,1);
  assert.equal(f.list('skipped').length,1);assert.equal(f.list('raw').length,0);
  f.store.annotationDelete({id:ann.id,revision:ann.revision,requestId:'delete'});
@@ -201,6 +220,7 @@ test('模型等待中原文被删除，后到的候选不写入，后续材料�
  f.record('第二篇个人原文');f.write('settings',{expectedRevision:1,model:true});
  const job=f.write('import',{mode:'incremental'});
  await Promise.race([seen,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('模型未被调用')),3000);timer.unref();})]);
+ assert.equal(f.store.exploration.discovery.activeMode(),'incremental');
  f.store.remove({id:a.recordId,revision:a.revision});release();
  assert.equal((await waitJob(f,job.jobId)).status,'ready');
  assert.deepEqual(f.list('all').map(q=>q.text),['后来开始了吗？']);assert.deepEqual(f.feed('daily'),[]);

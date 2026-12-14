@@ -1,3 +1,6 @@
+import {WeeklyWriting} from '../../plugins/workbench/src/WeeklyWriting.jsx';
+import '../../plugins/workbench/src/weekly-writing.css';
+import {useI18n} from './i18n.js';
 import {MoreRows} from '../../plugins/workbench/src/ListInteractions.jsx';
 import React,{useMemo,useState,useEffect} from 'react';
 import {Recommendations} from '../../plugins/workbench/src/Recommendations.jsx';
@@ -7,6 +10,7 @@ import {explorationRpc} from './exploration-rpc.mjs';
 import {ExplorationEntry} from '../../plugins/workbench/src/Exploration.jsx';
 export function MobileRecommendations({workspace,onTheme,opening}){
   const {libraryId,role}=workspace;
+  const {t}=useI18n();
   const [source,setSource]=useState(null);
   const rpc=useMemo(()=>explorationRpc(call,workspace),[libraryId,role,workspace.online,workspace.serverId,workspace.epoch,workspace.connectionState]);
   const [sync,setSync]=useState(null),[syncError,setSyncError]=useState('');
@@ -45,7 +49,7 @@ export function MobileRecommendations({workspace,onTheme,opening}){
     }
     openSource(id);
   }
-  return <section className="phone-recommendations"><div className="phone-pool"><p className="secondary">{role==='standalone'?'当前手机资料库':'已绑定电脑的资料库 · 与电脑共用推荐'}</p>
+  return <section className="phone-recommendations"><WeeklyWriting rpc={workspace.rpc} libraryId={libraryId} t={t} onArticle={id=>workspace.onArticle(id,true)}/><div className="phone-pool"><p className="secondary">{role==='standalone'?'当前手机资料库':'已绑定电脑的资料库 · 与电脑共用推荐'}</p>
     <ExplorationEntry compact rpc={rpc} layout={{openSource}}/></div>
     {sync?.status?.state==='upgrade_required'&&<p role="status">探索同步需升级电脑</p>}
     {sync?.status?.state==='offline'&&<p role="status">暂时无法连接电脑，正在显示手机已有的内容。</p>}

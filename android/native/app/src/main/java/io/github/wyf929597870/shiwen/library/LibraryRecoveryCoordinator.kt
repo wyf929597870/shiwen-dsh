@@ -35,7 +35,7 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
         val source = sourceIdentity(repo)
         val target = targetIdentity(nodeId, configRevision, repo.deviceId)
         val targetSnapshot = rpc(nodeId, configRevision, "bootstrapBegin", JSONObject().put("libraryId", target.getString("libraryId"))
-            .put("epoch", target.getString("epoch")).put("deviceId", repo.deviceId))
+            .put("epoch", target.getString("epoch")).put("deviceId", repo.deviceId).put("mergePreview", true))
         val targetManifest = targetSnapshot.getJSONObject("manifest")
         val targetRecords = targetManifest.getJSONObject("counts").optInt("records", -1)
         check(targetRecords >= 0) { "RECOVERY_TARGET_COUNT_MISSING" }
@@ -62,12 +62,21 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
             modes.put("coordinator-recovery")
             modes.put("device-restore")
         }
+        if (sourceCount > 0 && targetRecords > 0 && repo.registryItem().role == "standalone" &&
+            libraryId != target.getString("libraryId") && target.optJSONObject("capabilities")?.optBoolean("libraryMerge") == true) modes.put("merge")
         val active = task(repo)
         val targetDto = JSONObject().put("serverId", target.getString("serverId"))
             .put("libraryId", target.getString("libraryId")).put("epoch", target.getString("epoch"))
             .put("targetGeneration", target.optLong("targetGeneration")).put("revision", target.optLong("revision"))
             .put("configRevision", configRevision).put("recordCount", targetRecords).put("isEmpty", targetRecords == 0)
             .put("integrity", "complete")
+        targetSnapshot.optJSONObject("preview")?.let { preview ->
+            val days = preview.getJSONArray("journalDays").strings().toSet()
+            val overlaps = arr(archive,"records").filter { !it.optBoolean("deleted") && it.optString("kind") == "journal" }
+                .map { it.optString("contentDay") }.filter { it in days }.distinct().sorted()
+            targetDto.put("journalOverlaps", JSONArray(overlaps)).put("syncedDevices", preview.getInt("syncedDevices"))
+                .put("attachmentBytes", preview.getLong("attachmentBytes")).put("trash", preview.getInt("trash"))
+        }
         val sourceDto = JSONObject().put("serverId", source.getString("serverId")).put("libraryId", source.getString("libraryId"))
             .put("epoch", source.getString("epoch")).put("deviceId", source.getString("deviceId"))
             .put("recordCount", sourceCount).put("integrity", sourceIntegrity)
@@ -75,16 +84,27 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
                 .put("activities", sourceActivities).put("links", sourceLinks)
                 .put("attachments", sourceAttachments.size + sourceBranchAttachments.size).put("branches", sourceBranches))
             .put("missingAttachments", missingAttachments)
+            .put("attachmentBytes", (sourceAttachments + sourceBranchAttachments).sumOf { it.getLong("byteLength") })
+            .put("trash", arr(archive,"records").count { it.optBoolean("deleted") })
             .put("pendingOperationCount", repo.dao.pendingOutbox(100_000).size)
         return JSONObject().put("libraryId", libraryId).put("nodeId", nodeId).put("configRevision", configRevision)
             .put("target", targetDto).put("source", sourceDto).put("allowedModes", modes)
             .put("activeTask", active?.let { publicTask(it) } ?: JSONObject.NULL)
     }
 
-    fun start(libraryId: String, nodeId: String, configRevision: String, mode: String, expectedTarget: JSONObject): JSONObject {
+    @Synchronized fun start(libraryId: String, nodeId: String, configRevision: String, mode: String, expectedTarget: JSONObject): JSONObject {
         require(mode in MODES) { "RECOVERY_MODE_INVALID" }
         val repo = manager.openLibrary(libraryId)
         task(repo)?.let { old ->
+            if (old.optString("mode") == "merge" && old.optString("state") != "cancelled") {
+                check(mode == "merge" && old.getString("nodeId") == nodeId && old.getString("configRevision") == configRevision) { "MERGE_SOURCE_BUSY" }
+                if (old.optString("state") in setOf("failed", "needs-review")) {
+                    old.put("state", "queued").remove("error")
+                    saveTask(repo, old)
+                    launch(repo, old)
+                } else resumeIfNeeded(repo, old)
+                return publicTask(old)
+            }
             if (old.optString("state") in ACTIVE_STATES) {
                 resumeIfNeeded(repo, old)
                 return publicTask(old)
@@ -93,14 +113,25 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
         val target = targetIdentity(nodeId, configRevision, repo.deviceId)
         check(targetMatches(expectedTarget, target, configRevision)) { "RECOVERY_TARGET_CHANGED" }
         check(mode != "initialize" || expectedTarget.optBoolean("isEmpty")) { "RECOVERY_TARGET_NOT_EMPTY" }
-        check(mode == "initialize" || target.optString("libraryId") == libraryId) { "RECOVERY_LIBRARY_MISMATCH" }
+        if (mode == "merge") {
+            val localTarget = manager.all().find { it.libraryId == target.getString("libraryId") }
+            check(localTarget == null || localTarget.role == "coordinated" && localTarget.serverId == target.getString("serverId")
+                && localTarget.epoch == target.getString("epoch")) { "MERGE_DESTINATION_BINDING_CHANGED" }
+            check(repo.registryItem().role == "standalone" && repo.registryItem().integrity == "complete"
+                && !expectedTarget.optBoolean("isEmpty") && libraryId != target.getString("libraryId")
+                && target.optJSONObject("capabilities")?.optBoolean("libraryMerge") == true) { "MERGE_UNAVAILABLE" }
+        }
+        check(mode in setOf("initialize", "merge") || target.optString("libraryId") == libraryId) { "RECOVERY_LIBRARY_MISMATCH" }
         val taskId = UUID.randomUUID().toString()
         val file = snapshotFile(libraryId, taskId)
         val current = JSONObject().put("taskId", taskId).put("libraryId", libraryId).put("nodeId", nodeId)
             .put("configRevision", configRevision).put("mode", mode).put("state", "queued")
             .put("phase", "freeze").put("snapshotFile", file.absolutePath).put("target", target)
             .put("createdAt", Instant.now().toString()).put("completed", 0).put("total", JSONObject.NULL)
-        saveTask(repo, current)
+        repo.db.runInTransaction {
+            if (mode == "merge") lockMergeSource(repo, taskId)
+            saveTask(repo, current)
+        }
         launch(repo, current)
         return publicTask(current)
     }
@@ -108,6 +139,7 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
     fun progress(libraryId: String, nodeId: String, configRevision: String, taskId: String): JSONObject {
         val repo = manager.openLibrary(libraryId)
         val current = requireTask(repo, taskId, nodeId, configRevision)
+        if (current.optString("mode") == "merge") return publicTask(current)
         val alignment = current.optString("localAlignment")
         if (alignment in setOf("complete", "needs-review", "failed")) {
             val result = publicTask(current).put("state", recoveryState(alignment, current.optString("state")))
@@ -249,12 +281,20 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
     private fun runInitialize(repo: LibraryRepository, task: JSONObject) {
         val snapshot = readSnapshot(task); val target = task.getJSONObject("target")
         val manifest = snapshot.getJSONObject("manifest")
-        val beginArgs = JSONObject().put("setupId", task.getString("taskId")).put("mode", "initialize")
+        val beginArgs = JSONObject().put("setupId", task.getString("taskId")).put("mode", task.getString("mode"))
             .put("libraryId", manifest.getString("libraryId")).put("sourceEpoch", manifest.getString("epoch"))
             .put("manifestDigest", manifest.getString("manifestDigest")).put("manifest", manifest)
             .put("expectedLibraryId", target.getString("libraryId")).put("expectedEpoch", target.getString("epoch"))
             .put("targetGeneration", target.optLong("targetGeneration"))
         val begun = rpc(task.getString("nodeId"), task.getString("configRevision"), "setupBegin", beginArgs)
+        if (task.getString("mode") == "merge" && begun.optString("state") == "aborted") {
+            unlockCancelledMerge(repo, task)
+            return
+        }
+        if (task.getString("mode") == "merge" && begun.optString("state") == "committed") {
+            finishMerge(repo, task, begun)
+            return
+        }
         task.put("remoteKind", "setup").put("serverTaskId", begun.getString("setupId"))
             .put("fencingToken", begun.getLong("fencingToken")).put("state", "running").put("phase", "transfer")
         saveTask(repo, task)
@@ -264,13 +304,18 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
     private fun transferSetup(repo: LibraryRepository, task: JSONObject, snapshot: JSONObject) {
         val nodeId = task.getString("nodeId"); val revision = task.getString("configRevision")
         val manifest = snapshot.getJSONObject("manifest"); val setupId = task.getString("serverTaskId")
+        val received = if (task.optString("mode") == "merge") {
+            val status = rpc(nodeId, revision, "setupStatus", remoteTaskRequest(repo, task))
+            status.optJSONObject("result")?.let { finishMerge(repo, task, it); return }
+            status.optJSONObject("contiguousCounts")
+        } else null
         renewLease(repo, task)
         var token = task.getLong("fencingToken"); val target = task.getJSONObject("target")
         val entities = snapshot.getJSONObject("entities")
         val types = manifest.getJSONArray("entityTypes")
         for (typeIndex in 0 until types.length()) {
             val type = types.getString(typeIndex); val items = entities.getJSONArray(type)
-            var ordinal = 0
+            var ordinal = received?.optInt(type) ?: 0
             while (ordinal < items.length()) {
                 token = maintainLease(repo, task)
                 val batch = JSONArray(); var bytes = 2
@@ -297,12 +342,87 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
         uploadAttachments(repo, task, snapshot, "setup")
         token = maintainLease(repo, task)
         val result = commitSetupWithStatus(repo, task, token)
+        if (task.optString("mode") == "merge") { finishMerge(repo, task, result); return }
         val epoch = result.getString("epoch")
         val sync = bindAndBootstrap(repo, task, nodeId, revision, epoch, snapshotCoverage(snapshot))
         task.put("state", "aligning").put("phase", "local-alignment").put("result", result)
             .put("localAlignment", "syncing").put("localSyncOperationId", sync.getString("operationId"))
         saveTask(repo, task)
         awaitLocalAlignment(repo, task)
+    }
+
+    private fun finishMerge(source: LibraryRepository, task: JSONObject, receipt: JSONObject) {
+        val target = task.getJSONObject("target")
+        val id = target.getString("libraryId")
+        check(receipt.getString("libraryId") == id && receipt.getString("epoch") == target.getString("epoch")) { "RECOVERY_TARGET_CHANGED" }
+        task.put("result", receipt).put("destinationLibraryId", id).put("phase", "local-alignment").put("state", "running")
+        saveTask(source, task)
+        val nodeId = task.getString("nodeId")
+        val revision = task.getString("configRevision")
+        val identity = targetIdentity(nodeId, revision, source.deviceId)
+        check(listOf("libraryId", "serverId", "epoch").all { identity.getString(it) == target.getString(it) }) { "RECOVERY_TARGET_CHANGED" }
+        val dest = manager.attachRemote(id, target.getString("serverId"), target.getString("epoch"), 1,
+            nodeId, revision, nodes.get(nodeId).optString("name", "电脑资料库"))
+        fun sync() {
+            val op = syncCoordinator.syncNow(id, "manual").getString("operationId")
+            val deadline = System.nanoTime() + LOCAL_ALIGNMENT_TIMEOUT_MS * 1_000_000L
+            while (System.nanoTime() < deadline) {
+                val state = syncCoordinator.progress(id, op)
+                when (state.optString("state")) {
+                    "completed" -> return
+                    "queued", "running" -> Thread.sleep(200)
+                    else -> error(state.optString("error", "MERGE_DOWNLOAD_FAILED"))
+                }
+            }
+            error("RECOVERY_LOCAL_SYNC_TIMEOUT")
+        }
+        // Flush an existing replica before fetching the complete imported history and branch files.
+        if (dest.registryItem().integrity == "complete") {
+            sync()
+            check(syncCoordinator.status(id).optInt("rejectedCount") == 0 && dest.dao.pendingOutbox(1).isEmpty() && dest.dao.conflicts(1, 0).isEmpty()) { "MERGE_DESTINATION_PENDING" }
+            manager.update(manager.row(id).copy(integrity = "incomplete"))
+        }
+        sync()
+        check(manager.row(id).integrity == "complete" && dest.dao.pendingOutbox(1).isEmpty() &&
+            dest.dao.conflicts(1, 0).isEmpty()) { "MERGE_DESTINATION_INCOMPLETE" }
+        val preview = readSnapshot(task).getJSONObject("manifest").getJSONObject("counts")
+        if (preview.optInt("exploration") > 0) {
+            val pool = PhoneExploration(dest)
+            check(pool.get("sync","status",area=pool.local)?.optString("state") == "online") { "MERGE_EXPLORATION_PENDING" }
+        }
+        source.db.runInTransaction {
+            source.dao.putMeta(LibraryMeta("merged-into-library", id))
+            task.put("state", "completed").put("phase", "completed").put("localAlignment", "complete")
+            saveTask(source, task)
+        }
+        manager.markMerged(source.libraryId, id)
+    }
+
+    @Synchronized fun cancelMerge(libraryId: String, nodeId: String, revision: String, taskId: String): JSONObject {
+        val repo = manager.openLibrary(libraryId)
+        val current = requireTask(repo, taskId, nodeId, revision)
+        check(current.optString("mode") == "merge" && !current.has("result")) { "SETUP_ALREADY_COMMITTED" }
+        repo.dao.putMeta(LibraryMeta("merge-cancel", taskId))
+        if (current.optString("state") == "failed") launch(repo, current)
+        return publicTask(current).put("state","cancelling")
+    }
+
+    private class MergeCancelled : Exception()
+    private fun unlockCancelledMerge(repo: LibraryRepository, task: JSONObject) {
+        repo.db.runInTransaction {
+            repo.dao.removeWorkspaceMeta("merge-write-lock")
+            repo.dao.removeWorkspaceMeta("merge-cancel")
+            task.put("state", "cancelled")
+            saveTask(repo, task)
+        }
+    }
+    private fun pollMergeCancellation(repo: LibraryRepository, task: JSONObject) {
+        if (task.optString("mode") != "merge" || repo.dao.meta("merge-cancel") != task.getString("taskId")) return
+        if (task.has("serverTaskId")) {
+            rpc(task.getString("nodeId"), task.getString("configRevision"), "setupAbort", remoteTaskRequest(repo, task))
+        }
+        unlockCancelledMerge(repo, task)
+        throw MergeCancelled()
     }
 
     private fun runReconcile(repo: LibraryRepository, task: JSONObject) {
@@ -387,9 +507,14 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
 
     private fun uploadAttachments(repo: LibraryRepository, task: JSONObject, snapshot: JSONObject, kind: String) {
         val descriptors = snapshot.getJSONObject("entities").getJSONArray("attachments")
+        val missing = if (task.optString("mode") == "merge")
+            rpc(task.getString("nodeId"),task.getString("configRevision"),"setupStatus",remoteTaskRequest(repo,task))
+                .getJSONArray("missingAttachmentIds").strings().toSet() else null
         for (i in 0 until descriptors.length()) {
             maintainLease(repo, task)
             val item = descriptors.getJSONObject(i); val attachmentId = item.getString("id")
+            val key = if (item.has("branchId")) item.getString("branchId") + "/" + attachmentId else attachmentId
+            if (missing != null && key !in missing) continue
             val bytes = if (item.has("branchId")) repo.branchAttachmentBytes(item.getString("branchId"), attachmentId)
                 else repo.attachmentBytes(attachmentId)
             check(bytes.size.toLong() == item.getLong("byteLength") && sha256(bytes) == item.getString("hash")) { "RECOVERY_ATTACHMENT_HASH_MISMATCH" }
@@ -522,6 +647,7 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
         saveTask(repo, task)
     }
     private fun maintainLease(repo: LibraryRepository, task: JSONObject): Long {
+        pollMergeCancellation(repo, task)
         val renewedAt = task.optLong("leaseRenewedAt")
         if (renewedAt == 0L || System.currentTimeMillis() - renewedAt >= LEASE_RENEWAL_MS) renewLease(repo, task)
         return task.getLong("fencingToken")
@@ -606,9 +732,17 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
         val entities = linkedMapOf<String, List<JSONObject>>(
             "records" to records, "heads" to heads, "versions" to versions, "activities" to activities,
             "links" to links, "attachments" to attachments, "provenance" to provenance, "branches" to branches)
-        val entityTypes = JSONArray(ENTITY_ORDER)
+        if (task.optString("mode") == "merge") {
+            val docs = TopicDocuments(repo.dao)
+            entities["themes"] = docs.ids("workspace-theme:").sorted().map { checkNotNull(docs.read("workspace-theme:$it")) }
+            entities["highlights"] = CollectionHighlights(repo).archive().objects()
+            entities["exploration"] = repo.dao.explorationScope("standalone").filter { it.kind.startsWith("exploration_") }
+                .map { obj("kind" to it.kind,"data" to JSONObject(it.data)) }
+        }
+        val order = if (task.optString("mode") == "merge") ENTITY_ORDER + listOf("themes","highlights","exploration") else ENTITY_ORDER
+        val entityTypes = JSONArray(order)
         val counts = JSONObject(); val digests = JSONObject(); val entityJson = JSONObject()
-        for (type in ENTITY_ORDER) {
+        for (type in order) {
             val values = entities.getValue(type); counts.put(type, values.size); digests.put(type, Canonical.hash(values.map(::plain)))
             entityJson.put(type, JSONArray(values))
         }
@@ -697,6 +831,7 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
         val id = task.optString("taskId"); if (id.isBlank() || !running.add(id)) return
         executor.execute {
             try { runTask(repo, task(repo) ?: task) }
+            catch (_: MergeCancelled) { /* Cancellation already persisted the terminal state. */ }
             catch (error: Exception) { val current = task(repo) ?: task; current.put("state", "failed").put("phase", "error").put("error", safeError(error)); saveTask(repo, current) }
             finally { running.remove(id) }
         }
@@ -710,7 +845,7 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
         if (current.optString("state") in setOf("awaiting-decisions", "awaiting-recovery", "completed", "needs-review", "cancelled")) return
         val file = File(current.optString("snapshotFile"))
         if (!file.isFile) {
-            if (current.optBoolean("remoteTaskCreated")) error("RECOVERY_SNAPSHOT_MISSING")
+            if (current.has("serverTaskId") || current.optBoolean("remoteTaskCreated")) error("RECOVERY_SNAPSHOT_MISSING")
             current.put("state", "freezing").put("phase", "freeze"); saveTask(repo, current)
             val frozen = freeze(repo, current); atomicWrite(file, frozen.toString())
             current.put("snapshotDigest", frozen.getJSONObject("manifest").getString("manifestDigest"))
@@ -720,7 +855,10 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
             saveTask(repo, current)
         }
         current = task(repo) ?: current
-        if (current.optString("mode") == "initialize") {
+        if (current.optString("mode") == "merge") {
+            if (!current.has("serverTaskId")) pollMergeCancellation(repo, current)
+            runInitialize(repo, current)
+        } else if (current.optString("mode") == "initialize") {
             if (current.optString("remoteKind") == "setup") transferSetup(repo, current, readSnapshot(current)) else runInitialize(repo, current)
         } else {
             if (current.optString("remoteKind") == "reconcile") transferReconcile(repo, current, readSnapshot(current)) else runReconcile(repo, current)
@@ -978,7 +1116,7 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
         private const val LOCAL_ALIGNMENT_TIMEOUT_MS = 120_000L
         private val ENTITY_ORDER = listOf("records", "heads", "versions", "activities", "links", "attachments", "provenance", "branches")
         private val ACTIVITY_ACTIONS = setOf("write", "copy", "import", "restore", "resolve")
-        private val MODES = setOf("initialize", "coordinator-recovery", "device-restore")
+        private val MODES = setOf("merge", "initialize", "coordinator-recovery", "device-restore")
         private val RESOLUTIONS = setOf("retain-branch", "use-branch", "discard")
         private val ACTIVE_STATES = setOf("queued", "freezing", "running", "aligning", "awaiting-decisions", "awaiting-recovery", "completing")
     }

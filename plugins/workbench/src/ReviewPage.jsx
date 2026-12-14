@@ -1,12 +1,13 @@
+import {DocumentInfo,DocumentInfoButton} from './DocumentInfo.jsx';
 import {ReviewFollowups} from './ReviewFollowups.jsx';
 import {ReadingNoteSources} from './reading/ReadingNotesPage.jsx';
 import React,{useState,useEffect,useRef} from 'react';
 import {ReviewTrend} from './ReviewTrend.jsx';
 
 export function RecordPreview({id,rpc,md,t,onClose}){
- const dialog=useRef(null),[record,setRecord]=useState(null),[error,setError]=useState('');
+ const infoDrawer=useRef(null),dialog=useRef(null),[record,setRecord]=useState(null),[error,setError]=useState('');
  useEffect(()=>{dialog.current.showModal();let live=true;rpc('readMarkdown',{id}).then(r=>{if(live)setRecord(r);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[id]);
- return <dialog className="sw-review-preview" ref={dialog} onCancel={onClose} aria-label={t('记录正文','Record content')}><header><h2>{record?.title||t('正在加载…','Loading…')}</h2><button autoFocus onClick={onClose}>{t('关闭','Close')}</button></header>{error&&<p role="alert">{error}</p>}{record&&<><p className="sw-meta">{record.contentDay||t('日期待确认','Date unconfirmed')}</p><div className="sw-markdown" dangerouslySetInnerHTML={{__html:md.render(record.markdown)}}/>{record.kind==='reading_note'&&<ReadingNoteSources annotation={record.annotation} t={t}/>}</>}</dialog>;
+ return <dialog className="sw-review-preview" ref={dialog} onCancel={onClose} aria-label={t('记录正文','Record content')}><header><h2>{record?.title||t('正在加载…','Loading…')}</h2>{record&&<DocumentInfoButton drawer={infoDrawer} t={t}/>}<button autoFocus onClick={onClose}>{t('关闭','Close')}</button></header>{error&&<p role="alert">{error}</p>}{record&&<div className="sw-preview-columns"><article><div className="sw-markdown" dangerouslySetInnerHTML={{__html:md.render(record.markdown)}}/>{record.kind==='reading_note'&&<ReadingNoteSources annotation={record.annotation} t={t}/>}</article><DocumentInfo key={record.id} drawer={infoDrawer} t={t} title={record.title}><p className="sw-meta">{record.contentDay||t('日期待确认','Date unconfirmed')}</p></DocumentInfo></div>}</dialog>;
 }
 export function ReviewPage({rpc,language,md,typeName}){
  const zh=String(language).startsWith('zh'),t=(a,b)=>zh?a:b;

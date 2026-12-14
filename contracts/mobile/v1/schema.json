@@ -2881,7 +2881,8 @@
           "type": "string",
           "enum": [
             "initialize",
-            "recover"
+            "recover",
+            "merge"
           ]
         },
         "libraryId": {

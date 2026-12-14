@@ -16,6 +16,7 @@ internal class LibraryClientArchive(context: Context) {
         val drafts = RecordEditorDraftStore(app)
         val result = try { JSONObject().put("version", 1).put("editorDrafts", drafts.archive(repo.libraryId)) }
             finally { drafts.close() }
+        result.put("collectionHighlights", repo.db.runInTransaction(java.util.concurrent.Callable { CollectionHighlights(repo).archive() }))
         val documents = TopicDocuments(repo.dao)
         result.put("workspaceThemes", repo.db.runInTransaction(java.util.concurrent.Callable {
             JSONArray(documents.ids("workspace-theme:").map { documents.read("workspace-theme:$it")!! })
@@ -56,6 +57,7 @@ internal class LibraryClientArchive(context: Context) {
             if(repo.registryItem().role=="standalone")for(entry in archive.optJSONArray("exploration")?.objects().orEmpty()){
                 repo.dao.putExploration(ExplorationObject("standalone",entry.getString("kind"),entry.getJSONArray("key").toString(),entry.getJSONObject("data").toString()))
             }
+            archive.optJSONArray("collectionHighlights")?.objects()?.forEach(CollectionHighlights(repo)::restore)
             archive.optJSONArray("workspaceThemes")?.let { themes ->
                 for (i in 0 until themes.length()) {
                     val theme = themes.getJSONObject(i)
@@ -82,12 +84,13 @@ internal class LibraryClientArchive(context: Context) {
         private val portableExploration=setOf("exploration_questions","exploration_discoveries","exploration_evidence","exploration_reviews",
             "exploration_aliases","exploration_pairs","exploration_decisions","exploration_periods","exploration_responses","exploration_clues","exploration_steps","settings","legacy")
         fun validate(archive: JSONObject) {
+            archive.optJSONArray("collectionHighlights")?.objects()?.forEach(CollectionHighlights::validate)
             for(entry in archive.optJSONArray("exploration")?.objects().orEmpty()){
                 require(entry.getString("kind") in portableExploration && entry.getJSONArray("key").length() in 1..3)
                 entry.getJSONObject("data")
             }
             require(archive.optInt("version") == 1 && archive.toString().length <= 24 * 1024 * 1024) { "CLIENT_ARCHIVE_INVALID" }
-            require(archive.keys().asSequence().all { it in setOf("version", "editorDrafts", "agentArchive", "draftAttachments", "workspaceThemes", "exploration") }) { "CLIENT_ARCHIVE_UNEXPECTED_FIELD" }
+            require(archive.keys().asSequence().all { it in setOf("version", "editorDrafts", "agentArchive", "draftAttachments", "workspaceThemes", "exploration", "collectionHighlights") }) { "CLIENT_ARCHIVE_UNEXPECTED_FIELD" }
             archive.optJSONArray("workspaceThemes")?.let { themes ->
                 val ids = mutableSetOf<String>()
                 for (i in 0 until themes.length()) {

@@ -1,5 +1,6 @@
 import React,{createContext,useContext,useEffect,useMemo,useRef,useState} from 'react';
 import {kindLabel,MatchContext,resolveSearchMatch,SemanticStatus} from './ContentSearch.jsx';
+import {DocumentInfo,DocumentInfoButton} from './DocumentInfo.jsx';
 import {ReadingNoteSources} from './reading/ReadingNotesPage.jsx';
 
 import {canvasOutline} from './canvas-outline.mjs';
@@ -22,6 +23,7 @@ function Modal({className,label,onClose,children}){
 }
 
 function SourceReader({item,rpc,t,MarkdownContent,onClose,sourceLibraryId,backLabel,onRemove,passageFirst}){
+  const infoDrawer=useRef(null);
   const [result,setResult]=useState(null),[error,setError]=useState(''),[attempt,retry]=useState(0);
   useEffect(()=>{
     let active=true;
@@ -40,18 +42,23 @@ function SourceReader({item,rpc,t,MarkdownContent,onClose,sourceLibraryId,backLa
   const record=result?.record;
   return <Modal className="sw-canvas-reader" label={t('查看原文','Read source')} onClose={onClose}>
     <header><span>{t('原文','Source')}</span><div className="sw-canvas-actions">
+      {record&&<DocumentInfoButton drawer={infoDrawer} t={t}/>}
       {onRemove&&<button type="button" onClick={onRemove}>{t('从列表移除','Remove from list')}</button>}
       <button type="button" autoFocus onClick={onClose}>{backLabel}</button>
     </div></header>
-    {error?<p role="alert">{error} <button onClick={()=>retry(n=>n+1)}>{t('重试','Retry')}</button></p>:!record?<p role="status">{t('正在读取原文…','Loading source…')}</p>:<article>
+    {error?<p role="alert">{error} <button onClick={()=>retry(n=>n+1)}>{t('重试','Retry')}</button></p>:!record?<p role="status">{t('正在读取原文…','Loading source…')}</p>:<div className="sw-preview-columns"><article>
       {passageFirst&&result.match&&<MatchContext record={record} match={result.match} t={t}/>}
-      <small>{[kindLabel(record.kind,t),record.contentDay].filter(Boolean).join(' · ')}</small>
+
       <h2>{record.title||t('未命名','Untitled')}</h2>
       {result.changed&&<p role="status">{t('原文已变化，以下为当前版本。','The source has changed. Showing the current version.')}</p>}
       {!passageFirst&&result.match&&<MatchContext record={record} match={result.match} t={t}/>}
       <MarkdownContent body={record.markdown} record={record}/>
       {record.kind==='reading_note'&&<ReadingNoteSources annotation={record.annotation} t={t}/>}
-    </article>}
+    </article>
+      <DocumentInfo key={record.id} drawer={infoDrawer} t={t} title={record.title}>
+        <p>{[kindLabel(record.kind,t),record.contentDay].filter(Boolean).join(' · ')}</p>
+      </DocumentInfo>
+    </div>}
   </Modal>;
 }
 

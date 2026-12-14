@@ -1,0 +1,32 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="@drawable/quick_note_paper" android:overScrollMode="ifContentScrolls">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingHorizontal="20dp" android:paddingVertical="16dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:text="@string/quick_note" android:fontFamily="serif" android:textSize="26sp"
+                android:accessibilityHeading="true" android:textColor="@color/note_ink" />
+            <Button android:id="@+id/note_save" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:minWidth="70dp" android:minHeight="48dp" android:paddingHorizontal="16dp" android:paddingVertical="4dp"
+                android:elevation="0dp" android:stateListAnimator="@null" android:background="@drawable/quick_note_save"
+                android:foreground="?android:attr/selectableItemBackground" android:textColor="@color/quick_note_save_text"
+                android:textSize="15sp" android:text="@string/note_save" android:enabled="false" />
+        </LinearLayout>
+        <TextView android:id="@+id/note_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="13sp" android:textColor="@color/note_secondary" android:accessibilityLiveRegion="polite" />
+        <RadioGroup android:id="@+id/note_choices" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:background="@drawable/quick_note_segment_track" android:padding="3dp"
+            android:orientation="horizontal">
+            <RadioButton style="@style/QuickNoteSegment" android:id="@+id/note_idea" android:tag="idea" android:text="@string/note_idea" />
+            <RadioButton style="@style/QuickNoteSegment" android:id="@+id/note_freewrite" android:tag="freewrite" android:text="@string/note_freewrite" />
+            <RadioButton style="@style/QuickNoteSegment" android:id="@+id/note_journal" android:tag="journal" android:text="@string/note_journal" />
+        </RadioGroup>
+        <EditText android:id="@+id/note_body" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minLines="3" android:maxLines="6" android:gravity="top|start" android:paddingVertical="10dp"
+            android:layout_marginTop="6dp" android:background="@null" android:hint="@string/note_hint"
+            android:textSize="18sp" android:lineSpacingExtra="3dp" android:inputType="textMultiLine|textCapSentences"
+            android:enabled="false" android:textColor="@color/note_ink" android:textColorHint="@color/note_secondary" />
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,15 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/quick_note" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:contentDescription="@string/quick_note" android:paddingBottom="2.5dp">
+    <LinearLayout android:id="@+id/quick_note_face"
+        android:layout_width="@dimen/quick_note_icon_size" android:layout_height="@dimen/quick_note_icon_size"
+        android:layout_gravity="center" android:orientation="vertical" android:gravity="center"
+        android:background="@drawable/quick_note_cover">
+        <ImageView android:layout_width="27dp" android:layout_height="27dp"
+            android:importantForAccessibility="no" android:src="@drawable/quick_note_nib" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="1dp" android:singleLine="true" android:importantForAccessibility="no"
+            android:text="@string/quick_note" android:textColor="#FCF6E3" android:fontFamily="serif"
+            android:includeFontPadding="false" android:textSize="12sp" />
+    </LinearLayout>
+</FrameLayout>

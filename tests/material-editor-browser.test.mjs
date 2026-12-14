@@ -7,7 +7,7 @@ import {join,resolve} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 
-for(const width of [1320,390])test(`material editor preserves idle drafts and bounded list at ${width}px`, {skip:!process.env.SHIWEN_TEST_CHROME}, async()=>{
+for(const width of [1853,1320,390])test(`material editor preserves idle drafts and bounded list at ${width}px`, {skip:!process.env.SHIWEN_TEST_CHROME}, async()=>{
   const dir=await mkdtemp(join(tmpdir(),'shiwen-editor-test-'));
   const entry=resolve('tests/support/material-editor-browser.jsx');
   try {

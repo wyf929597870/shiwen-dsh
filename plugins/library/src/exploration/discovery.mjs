@@ -203,6 +203,9 @@ export function createDiscovery({db,api,lib,putSuggestion,discoverFollowups}){
   if(c.enabled&&Date.now()-c.last_run>=86400000)start('incremental','scheduler');
   schedule();
  }
- return {start,result,settings,configure,pump,startLifecycle(){tick();interval=setInterval(tick,60000);interval.unref?.();},
+ function activeMode(){
+  return get("SELECT mode FROM exploration_jobs WHERE library=? AND status='pending' ORDER BY created LIMIT 1",lib())?.mode??null;
+ }
+ return {start,result,settings,configure,pump,activeMode,startLifecycle(){tick();interval=setInterval(tick,60000);interval.unref?.();},
   close(){alive.abort();clearImmediate(wake);clearInterval(interval);}};
 }

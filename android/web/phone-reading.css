@@ -118,3 +118,16 @@ html[data-theme] .app .record-search {background:transparent;}
 .app .rn-detail > .sw-pool-entry {display:flex;align-items:center;justify-content:space-between;min-height:44px;padding-inline:12px;border:0;border-radius:8px;background:var(--ws-wash);color:var(--ws-ink);}
 
 .phone-last-sync {color:var(--muted);font-size:12px;}
+
+dialog.sw-document-info {
+  inset: 0;
+  margin: auto;
+  width: min(440px, calc(100% - 32px));
+  height: fit-content;
+  max-height: calc(100% - 48px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  border: 1px solid var(--phone-rule);
+  border-radius: 16px;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 24%);
+}
+.sw-document-info .sw-info-heading { padding: 12px 20px; }
+.sw-document-info .sw-info-content { padding-bottom: 20px; }

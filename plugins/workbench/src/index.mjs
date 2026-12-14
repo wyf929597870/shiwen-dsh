@@ -14,7 +14,7 @@ import {createManagementAdapter} from '../../mobile/src/management-adapter.mjs';
 import {createRemoteSessionsAdapter} from '../../mobile/src/remote-sessions-adapter.mjs';
 import {createMobileSyncAdapter} from '../../mobile/src/sync-adapter.mjs';
 export const inject=['connection','shiwenLibrary','sessionQuery','shiwenExternal'];
-const ownerMethods=new Set(['explorationRecordSearch',...Object.keys(explorationTools),...Object.keys(assistTools),'reviewSource','reviewFollowups','contentSearch','contentSearchStatus','contentSearchEnable','contentSearchRebuild','relatedArticles','recordNeighborhood','recordRelationAdd','recordRelationRemove','themeContext','themeList','themeRead','themeSave','themeDelete','themeMemberAdd','themeMemberRemove','recordThemes','readingNoteList','readingNoteSave','removedRecords','mobileAgentProfile','agentState','agentDocumentSave','memorySave','memoryDelete','memoryDecide',
+const ownerMethods=new Set(['backgroundActivity','highlightList','highlightSave','explorationRecordSearch',...Object.keys(explorationTools),...Object.keys(assistTools),'reviewSource','reviewFollowups','contentSearch','contentSearchStatus','contentSearchEnable','contentSearchRebuild','relatedArticles','recordNeighborhood','recordRelationAdd','recordRelationRemove','themeWeekRead','themeWeekStart','themeWeekWrite','themeContext','themeList','themeRead','themeSave','themeDelete','themeMemberAdd','themeMemberRemove','recordThemes','readingNoteList','readingNoteSave','removedRecords','mobileAgentProfile','agentState','agentDocumentSave','memorySave','memoryDelete','memoryDecide',
   'externalStatus','externalClientCreate','externalClientRevoke','mobileManagement','mobileSync','mobileSessions',
   'readImage','stageImage','discardStagedImages','workbenchSaveReceipt','workbenchDraft','originalVersionInfo','annotationList','annotationRead','annotationCreate','annotationUpdate','annotationDelete','annotationRestore','reviewPreview','correctRecordOrigin','exportDocumentBundle']);
 export function apply(ctx){
@@ -36,7 +36,10 @@ export function apply(ctx){
       }
       const library=ctx.shiwenLibrary;
       let result;
-      if(method==='explorationRecordSearch'){
+      if(method==='highlightList'||method==='highlightSave'){
+        if(args.expectedLibraryId!==library.themeContext().libraryId)throw Error('资料库已切换，请重新打开收藏');
+        result=method==='highlightList'?library.highlights.list(args):library.highlights.save(args);
+      }else if(method==='explorationRecordSearch'){
         if(args.expectedLibraryId!==library.themeContext().libraryId)throw Error('资料库已切换，请重新选择');
         result=library.searchRecords({query:args.query,offset:args.offset,limit:20});
         result.items=result.items.map(item=>({...item,revision:library.get(item.id).revision}));
@@ -63,6 +66,9 @@ export function apply(ctx){
         result={text,model:selection.model};
       }else if(method==='contentSearch'){
         result=await library.contentSearch.search(args);
+      }else if(method==='backgroundActivity'){
+        const {state,index}=library.contentSearch.status();
+        result={state,index,exploration:library.exploration.discovery.activeMode()};
       }else if(method==='contentSearchStatus'){
         result=library.contentSearch.status();
       }else if(method==='contentSearchEnable'){
@@ -161,7 +167,7 @@ export function apply(ctx){
           result=args.requestId||args.imageIds?.length?library.saveWorkbenchMarkdown(input,args.imageIds??[],args.requestId,requestPayload):library.save(input);
         }
       }else{
-        if(!['relatedArticles','recordNeighborhood','recordRelationAdd','recordRelationRemove','themeContext','themeList','themeRead','themeSave','themeDelete','themeMemberAdd','themeMemberRemove','recordThemes','readingNoteList','readingNoteSave','snapshot','review','draft','editingDraft','versions','restoreVersion','remove','restoreRemoved','removedRecords','updateRecord','importDate','recordDate','searchRecords','agentState','agentDocumentSave','memorySave','memoryDelete','memoryDecide','originalVersionInfo','annotationList','annotationCreate','annotationUpdate','annotationDelete','annotationRestore','reviewPreview','correctRecordOrigin'].includes(method))throw new Error('未知操作');
+        if(!['relatedArticles','recordNeighborhood','recordRelationAdd','recordRelationRemove','themeWeekRead','themeWeekStart','themeWeekWrite','themeContext','themeList','themeRead','themeSave','themeDelete','themeMemberAdd','themeMemberRemove','recordThemes','readingNoteList','readingNoteSave','snapshot','review','draft','editingDraft','versions','restoreVersion','remove','restoreRemoved','removedRecords','updateRecord','importDate','recordDate','searchRecords','agentState','agentDocumentSave','memorySave','memoryDelete','memoryDecide','originalVersionInfo','annotationList','annotationCreate','annotationUpdate','annotationDelete','annotationRestore','reviewPreview','correctRecordOrigin'].includes(method))throw new Error('未知操作');
         if(['themeSave','themeDelete','themeMemberAdd','themeMemberRemove','recordRelationAdd','recordRelationRemove'].includes(method)&&(!args?.expectedLibraryId||args.expectedLibraryId!==library.themeContext().libraryId))throw new Error('资料库已切换，请重新打开主题');
         result=library[method](args);
       }

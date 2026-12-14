@@ -1,16 +1,20 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {DocumentInfo,DocumentInfoButton} from '../../plugins/workbench/src/DocumentInfo.jsx';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {IdeaCanvas} from '../../plugins/workbench/src/IdeaCanvas.jsx';
 import {AddToTheme,ThemesPage} from '../../plugins/workbench/src/Themes.jsx';
 import {MatchContext,SearchResults,useContentSearch,matchSource} from '../../plugins/workbench/src/ContentSearch.jsx';
 import {canvasPassage} from '../../plugins/workbench/src/canvas-passage.mjs';
 import {decodeReadingNote} from '../../plugins/library/legacy/reading-note.mjs';
 import {MarkdownView} from './MarkdownView.jsx';
+import {AnsweredQuestions} from '../../plugins/workbench/src/Exploration.jsx';
+import {explorationRpc} from './exploration-rpc.mjs';
+import {call} from '../bridge/library.mjs';
 import {useI18n} from './i18n.js';
 import '../../plugins/workbench/src/idea-canvas.css';
 import '../../plugins/workbench/src/content-search.css';
 
-function CanvasMarkdown({body,record}){
-  return <MarkdownView markdown={body} libraryId={record.sourceLibraryId} recordId={record.id} attachmentDescriptors={record.attachmentDescriptors}/>;
+function CanvasMarkdown({body,record,onOpenRecord}){
+  return <MarkdownView importInfo={record.importInfo} onOpenRecord={onOpenRecord} markdown={body} libraryId={record.sourceLibraryId} recordId={record.id} attachmentDescriptors={record.attachmentDescriptors}/>;
 }
 export function MobileCanvas({root,workspace,onClose}){
   const {t}=useI18n(),{rpc,libraryId,onArticle}=workspace;
@@ -38,21 +42,28 @@ function Passage({record,workspace,text,field,index}){
   const ref=useRef(null);
   return <><blockquote ref={ref}>{text}</blockquote><MaterialActions record={record} workspace={workspace} bodyRef={ref} field={field} excerptIndex={index} text={text}/></>;
 }
+export function MobileAnsweredQuestions({recordId,workspace}){
+  const {t}=useI18n();
+  const rpc=useMemo(()=>explorationRpc(call,workspace),[workspace.libraryId,workspace.role,workspace.online,workspace.serverId,workspace.epoch,workspace.connectionState]);
+  return <AnsweredQuestions key={workspace.libraryId+':'+recordId} recordId={recordId} libraryId={workspace.libraryId}
+    rpc={rpc} layout={{openSource:workspace.source}} t={t}/>;
+}
 export function WorkspaceSource({id,match,workspace,onClose}){
-  const {t}=useI18n(),dialog=useRef(null),body=useRef(null);
+  const {t}=useI18n(),dialog=useRef(null),body=useRef(null),infoDrawer=useRef(null);
   const [record,setRecord]=useState(null),[error,setError]=useState(''),[attempt,retry]=useState(0);
   useEffect(()=>{const d=dialog.current;d.showModal();return ()=>d.close();},[]);
   useEffect(()=>{let live=true;setError('');workspace.rpc('readMarkdown',{id}).then(r=>{if(live)setRecord(r);},e=>{if(live)setError(e.message);});return ()=>{live=false;};},[workspace.rpc,id,attempt]);
   const note=record?.kind==='reading_note'?decodeReadingNote(record.annotation):null;
   const valid=match&&record&&matchSource(record,match)?.slice(match.anchor.start,match.anchor.end)===match.text;
   return <dialog ref={dialog} className="mw-source" onCancel={e=>{e.preventDefault();onClose();}} aria-label={t('查看原文','Read source')}>
-    <header><button className="chip" onClick={onClose}>‹ {t('返回','Back')}</button></header>
+    <header><button className="chip" onClick={onClose}>‹ {t('返回','Back')}</button>{record&&<DocumentInfoButton drawer={infoDrawer} t={t}/>}</header>
     {error?<p role="alert">{error} <button onClick={()=>retry(n=>n+1)}>{t('重试','Retry')}</button></p>:!record?<p>{t('正在读取…','Loading…')}</p>:<article>
       {valid&&<MatchContext record={record} match={match} t={t}/>}
-      <h1>{record.title||t('未命名','Untitled')}</h1><small>{record.contentDay} {note?.chapter}</small>
+      <h1>{record.title||t('未命名','Untitled')}</h1><DocumentInfo record={record} key={record.id} drawer={infoDrawer} t={t} title={record.title}><p>{record.contentDay||t('日期待确认','Date unconfirmed')} {note?.chapter}</p></DocumentInfo>
+      {record.id===id&&record.kind==='freewrite'&&<MobileAnsweredQuestions workspace={workspace} recordId={id}/>}
       {!valid&&match&&<small>{t('原文已变化，请核对当前内容。','Source changed; check the current text.')}</small>}
       {note?.excerpts.map((x,i)=><Passage key={i} record={record} workspace={workspace} text={x.text} field="excerpt" index={i}/>)}
-      {(!note||record.markdown)&&<><div ref={body}><CanvasMarkdown record={record} body={record.markdown}/></div>
+      {(!note||record.markdown)&&<><div ref={body}><CanvasMarkdown record={record} body={record.markdown} onOpenRecord={workspace.source}/></div>
         <MaterialActions workspace={workspace} record={record} bodyRef={body} field={note?'reflection':'body'}/></>}
     </article>}
   </dialog>;

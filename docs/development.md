@@ -112,3 +112,14 @@ Windows 客户端当前仍为预览构建。它使用与 Linux 相同的桌面�
 将微软签名验证通过的 Visual C++ x64 Redistributable 安装程序路径设置为 `SHIWEN_VC_REDIST`，再在项目根目录运行 `npm run package:windows`。安装器会请求管理员权限，并在安装时运行该依赖；它不会在卸载拾文时移除其他应用可能共用的运行库。构建时可按 electron-builder 的配置指定 NSIS、资源和 7-Zip 本地路径。没有代码签名证书时生成的是未签名安装包，Windows 可能显示未知发布者提示。
 
 打包完成后应在隔离资料库检查首次启动、已有资料库从不同安装位置迁移、服务启停和文档转换；构建通过不等于所有 Windows 设备和升级路径均已验收。
+
+## 回收本地构建空间
+
+在仓库根目录运行 `npm run build:clean` 预览现存的可清理目录。等 Gradle 和桌面准备、打包任务结束后，运行 `npm run build:clean -- --apply`。若还需清理旧开发服务构建，先退出使用此源码的开发服务和服务准备任务，再加 `--server-stopped`。该选项也支持单独预览。清理器通过 `.runtime/server/current.json` 保留当前服务版本。
+
+| 用途 | 清理范围与恢复方式 |
+| --- | --- |
+| Android 编译 | 清理 Gradle intermediates、KSP 和 Kotlin 编译缓存。下次 Android 构建会重建。保留 outputs、报告、测试结果和已下载的语义模型。 |
+| Linux 桌面准备 | 清理上游 linux-x64 目标中的 Electron 副本、packed 和 package-set。需要重新准备上游时运行 `npm run prepare:linux`。直接打包使用的 dsh、runtime 及固定版 Electron 原件继续保留。 |
+| 开发服务 | `npm run server:prepare` 创建新快照，正在运行的开发服务可能继续使用旧快照。仅在开发服务已退出时清理旧快照。 |
+| 本地交付包 | `release/<平台>/` 和 `debug/<平台>/` 分别保留各自最近一次成功归档的产物。清理命令不写这两个目录。 |

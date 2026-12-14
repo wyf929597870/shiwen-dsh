@@ -69,8 +69,6 @@ html[data-theme=light] { --ws-paper:#fff; --ws-ink:#263b32; --ws-wash:#deeee5; }
 .sw-article-references ul {padding:0;margin:0;list-style:none;}
 .sw-article-references li {overflow-wrap:anywhere;}
 .sw-article-references button {color:inherit;background:transparent;border:0;padding:4px 0;min-height:44px;text-align:start;font:inherit;text-decoration:underline;text-underline-offset:3px;}
-.record-reading .sw-article-tools {border-top:1px solid var(--line);margin-top:20px;padding-top:8px;}
-.record-reading .sw-article-tools > summary {cursor:pointer;padding:10px 0;font-size:14px;}
 
 .mw-themes {
   --dsw-alias-label-primary:var(--ws-ink); --dsw-alias-label-secondary:var(--muted);

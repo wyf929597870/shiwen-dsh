@@ -41,15 +41,41 @@ function weekRange(week){
  const start=new Date(week+'T12:00:00'),end=new Date(start);end.setDate(end.getDate()+6);
  return [start,end].map(x=>(x.getMonth()+1)+'.'+x.getDate()).join(' — ');
 }
+const stepNames={ask:'继续追问',judgment:'我目前的判断',trial:'回看这次尝试',result:'从这次结果继续'};
+const cardNames={explore:'待探索',follow_up:'待跟进',...sceneNames};
+
+function WeeklyCard({item,onOpen}){
+ const step=item.nextStep;
+ const title=step?.text||item.question;
+ const sources=(item.sources??item.quotes??[]).filter(s=>!s.unavailable);
+ const source=sources.find(s=>s.quote||s.text)??sources[0];
+ const last=item.responses?.[0];
+ const kind=stepNames[step?.kind]||cardNames[item.scene];
+ const update=item.todayUpdate;
+ const updateLabel=update?.kind==='created'?'今日新增':update?.quoteIds?.length?'今天补了 '+update.quoteIds.length+' 段原文':'';
+ const compact=item.alsoToday;
+ const quote=source?.quote||source?.text;
+ const preview=step?item.question:last?(last.preview||last.title):quote||(!item.questionId&&item.reason);
+ const previewLabel=step?'原问题':last?'上次回应':quote?'原文':'';
+ const count=item.quoteCount??sources.length;
+ const sourceName=[source?.title,source?.contentDay].filter(Boolean).join(' · ');
+ return <button type="button" className={'sw-rec-card sw-rec-'+item.scene} onClick={onOpen}>
+  <small>{[kind,compact?'今日也推荐':'',updateLabel].filter(Boolean).join(' · ')}</small>
+  <strong>{title}</strong>
+  {!compact&&preview&&preview.trim()!==title?.trim()&&<span>{previewLabel&&<em>{previewLabel}　</em>}{preview}</span>}
+  <footer><span>{sourceName?'出处 · '+sourceName:''}{sourceName&&count>1?' 等 '+count+' 处':''}{!sourceName&&count>0?count+' 处来源':''}</span><b aria-hidden="true">↗</b></footer>
+ </button>;
+}
+
 function Card({item,onOpen}){
  const update=item.todayUpdate;
  const last=item.responses?.[0],clue=item.clues?.[0],step=item.nextStep;
  if(step)return <button className={'sw-rec-card sw-step-card sw-rec-'+item.scene} onClick={onOpen}>
-  <small>{{ask:'继续追问',judgment:'我目前的判断',trial:'回看这次尝试',result:'从这次结果继续'}[step.kind]}{step.reviewDay&&' · '+step.reviewDay}</small>
+  <small>{stepNames[step.kind]}{step.reviewDay&&' · '+step.reviewDay}</small>
   <strong>{step.text}</strong>{step.observation&&<span>想观察「{step.observation}」</span>}{step.takeaway&&<span>{step.takeaway}</span>}
   <footer>{item.question} <b aria-hidden="true">↗</b></footer></button>;
  const label=update?.kind==='created'?'今日新增':update?'今天补了 '+update.quoteIds.length+' 段原文':'';
- return <button className={'sw-rec-card sw-rec-'+item.scene} onClick={onOpen}><small>{({explore:'待探索',follow_up:'待跟进'}[item.scene]??sceneNames[item.scene])}{label&&' · '+label}</small><strong>{item.question}</strong>{last?<><small>上次回应{last.contentDay&&' · '+last.contentDay}</small><span>{last.preview||last.title}</span></>:!clue&&<span>{item.reason}</span>}{clue&&<><small>可能有关的后续 · {clue.contentDay}</small><span>{clue.quote}</span></>}<footer>{item.quoteCount??item.quotes?.length} 段原文 <b aria-hidden="true">↗</b></footer></button>;
+ return <button className={'sw-rec-card sw-rec-'+item.scene} onClick={onOpen}><small>{cardNames[item.scene]}{label&&' · '+label}</small><strong>{item.question}</strong>{last?<><small>上次回应{last.contentDay&&' · '+last.contentDay}</small><span>{last.preview||last.title}</span></>:!clue&&<span>{item.reason}</span>}{clue&&<><small>可能有关的后续 · {clue.contentDay}</small><span>{clue.quote}</span></>}<footer>{item.quoteCount??item.quotes?.length} 段原文 <b aria-hidden="true">↗</b></footer></button>;
 }
 export function AssistEntry({rpc,layout,scene,record,selectionRoot,composer}){
  const [open,setOpen]=useState(false),[q,setQ]=useState(''),[selection,setSelection]=useState(null),[data,setData]=useState(null),[card,setCard]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -137,7 +163,7 @@ export function Recommendations({rpc,layout,composer,showAssist=true,opening=0})
  </section>}<section ref={homeRefresh} className="sw-recs"><header><div><small>{config&&weekRange(batch?.week??config.week)}{config?.enabled?' · '+items.length+' 张':''}</small><h2>每周推荐</h2></div>{showAssist&&<AssistEntry rpc={rpc} layout={layout} composer={composer} scene="experience"/>}</header>
  {config&&!config.enabled&&<div className="sw-rec-opt"><p>{config.poolBased?'自动推荐从已收下的问题中选卡。':'开启后，当前模型会收到相关原文节选，用于生成推荐。'}</p><button onClick={change}>开启本周推荐</button></div>}
  {batch?.offline&&<p role="status">离线 · 显示上次连接电脑时保存的推荐（{batch.cachedDay??batch.day}）</p>}
- {(config?.enabled||items.length>0)&&<>{items.length?<div className="sw-rec-grid">{items.map(item=>item.alsoToday?<button className="sw-rec-card" key={item.cardId} onClick={()=>show(item.cardId)}>今日也在写 · {item.nextStep?.text||item.question}</button>:<Card item={item} key={item.cardId} onOpen={()=>show(item.cardId)}/>)}</div>:!error&&<p>{busy?'正在读取探索池…':'本周暂无可推荐的问题。'}</p>}
+ {(config?.enabled||items.length>0)&&<>{items.length?<div className="sw-rec-grid">{items.map(item=><WeeklyCard item={item} key={item.cardId} onOpen={()=>show(item.cardId)}/>)}</div>:!error&&<p>{busy?'正在读取探索池…':'本周暂无可推荐的问题。'}</p>}
  <footer className="sw-rec-actions">{batch?.todayCount>0&&<button onClick={()=>browse('today')}>只看今日更新 · {batch.todayCount}</button>}<button onClick={()=>browse('week')}>查看本周全部</button><button disabled={batch?.offline} onClick={()=>browse('later')}>稍后看</button><button disabled={batch?.offline} onClick={()=>browse('feedback')}>最近反馈</button>{config.enabled&&<button disabled={config.offline||batch?.offline} onClick={change}>关闭自动推荐</button>}{busy&&<small role="status">{progress?.total?'已检查 '+progress.checked+' / '+progress.total+' 条候选记录':'正在安排推荐…'}</small>}</footer></>}
  {config&&!config.enabled&&<div className="sw-rec-actions"><button disabled={batch?.offline} onClick={()=>browse('later')}>稍后看</button><button disabled={batch?.offline} onClick={()=>browse('feedback')}>最近反馈</button></div>}
  {showAssist&&config&&!items.length&&<ExplorationEntry rpc={rpc} layout={layout} label="去筛选"/>}

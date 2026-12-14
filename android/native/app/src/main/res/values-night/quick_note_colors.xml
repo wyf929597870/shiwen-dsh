@@ -1,0 +1,8 @@
+<resources>
+    <color name="note_paper">#202F2A</color>
+    <color name="note_ink">#F2F2E6</color>
+    <color name="note_secondary">#B7C7B9</color>
+    <color name="note_wash">#34463E</color>
+    <color name="note_primary">#AED6BA</color>
+    <color name="note_on_primary">#153D30</color>
+</resources>

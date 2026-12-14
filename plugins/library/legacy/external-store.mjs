@@ -48,7 +48,9 @@ export function externalStore(db,api){
    if(!definition)throw Error('未知工具');
    if(definition.permission!=='upload'&&!identity.scopes.includes(definition.permission))throw new AccessError('当前凭据没有 '+definition.permission+' 权限');
    if(definition.requiresRead&&!identity.scopes.includes('read'))throw new AccessError('当前凭据没有 read 权限');
+   if(definition.requiresUpdate&&!identity.scopes.includes('update'))throw new AccessError('当前凭据没有 update 权限');
    const args=parseCall(name,raw);
+   if(name.startsWith('shiwen_weekly_')&&args.expectedLibraryId!==undefined&&args.expectedLibraryId!==api.themeContext().libraryId)throw new AccessError('资料库已切换',409);
    if(definition.exploration)return api.exploration.call(name,args,identity.id,identity.scopes);
    if((args.suggestions?.length||args.requireSuggestions)&&!identity.scopes.includes('read'))throw new AccessError('随附建议需要 read 权限');
    if((name==='shiwen_save'||name==='shiwen_collect')&&args.expectedLibraryId!==undefined&&args.expectedLibraryId!==api.themeContext().libraryId)throw new AccessError('资料库已切换',409);
@@ -81,6 +83,19 @@ export function externalStore(db,api){
     return {uploadId:upload.id,attachmentId:upload.id,partBytes:PART_BYTES,missingParts:missing,ready};
    })();
    const read=()=>{
+    if(name==='shiwen_weekly_read'){
+     const {libraryId}=api.themeContext();
+     const {theme}=api.themeWeekRead({week:args.week,expectedLibraryId:libraryId});
+     if(args.revision!==undefined&&theme?.revision!==args.revision)throw new AccessError('主题已更新，请重新读取',409);
+     const cursor=args.cursor??0,rows=theme?.members??[];
+     const members=rows.slice(cursor,cursor+20).map(m=>{
+      const status=m.location.status,available=status==='current'||status==='moved';
+      return {memberId:m.id,sourceRecordId:m.sourceRecordId,kind:m.sourceKind,title:m.currentTitle??m.sourceTitle,
+       created:m.created,status,selectable:available&&m.sourceKind!=='article',preview:available?m.quote.slice(0,400):''};
+     });
+     return {libraryId,week:args.week,theme:theme?{id:theme.id,title:theme.title,revision:theme.revision,memberCount:rows.length}:null,
+      members,nextCursor:cursor+members.length<rows.length?cursor+members.length:null};
+    }
     if(name==='shiwen_theme_list')return api.themeListPage(args);
     if(name==='shiwen_search')return api.searchRecords({...args,limit:20});
     if(name==='shiwen_original_version')return api.originalVersionInfo(args);
@@ -123,13 +138,19 @@ export function externalStore(db,api){
      return {item,bytes};
     });
     const attach=record=>{for(const {item,bytes} of staged){db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?)').run(item.id,record.id,item.name,bytes.toString('base64'),now());db.prepare('DELETE FROM external_image_parts WHERE upload_id=?').run(item.id);db.prepare('DELETE FROM external_image_uploads WHERE id=?').run(item.id);}};
-    const themeMutation=name==='shiwen_theme_create'||name==='shiwen_theme_member_add';
+    const themeMutation=name==='shiwen_theme_create'||name==='shiwen_theme_member_add'||name==='shiwen_weekly_start';
     if(themeMutation){
      const {libraryId}=api.themeContext();
      if(fields.expectedLibraryId!==undefined&&fields.expectedLibraryId!==libraryId)throw new AccessError('资料库已切换，请重新读取',409);
-     result=name==='shiwen_theme_create'
+     if(name==='shiwen_weekly_start')result={saved:true,libraryId,week:fields.week,...api.themeWeekStart(fields)};
+     else result=name==='shiwen_theme_create'
       ?{saved:true,libraryId,...api.themeSave(fields)}
       :{added:true,libraryId,...api.themeMemberAdd(fields,{receiptOnly:true})};
+    }else if(name==='shiwen_weekly_note'||name==='shiwen_weekly_draft'){
+     const {week,expectedLibraryId}=fields;
+     const content=name==='shiwen_weekly_note'?{kind:'idea',body:fields.body}:{kind:'article',members:fields.memberIds};
+     const {id}=api.themeWeekWrite({week,expectedLibraryId,requestId:operationId,...content});
+     result={saved:true,libraryId:expectedLibraryId,week,...recordSummary(api.get(id))};
     }else if(name==='shiwen_annotation_create'){const row=api.annotationCreate({...fields,requestId:operationId},{beforeSync:attach});result={saved:true,...recordSummaryWithAnchor(row)};
     }else if(name==='shiwen_annotation_update'){const row=api.annotationUpdate({...fields,requestId:operationId},{beforeSync:attach});result={updated:true,...recordSummaryWithAnchor(row)};
     }else if(name==='shiwen_annotation_delete'){const row=api.annotationDelete({...fields,requestId:operationId});result={deleted:true,...recordSummaryWithAnchor(row)};

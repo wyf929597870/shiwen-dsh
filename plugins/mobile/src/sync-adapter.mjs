@@ -60,6 +60,13 @@ export class MobileSyncAdapter {
   }
   async execute(action,request={},signal){
     signal?.throwIfAborted?.();
+    if(action==='highlightChanges'||action==='highlightMerge'){
+      const ctx=this.context(request);
+      if(action==='highlightMerge')return this.library.highlights.merge(request.row);
+      const page=this.library.highlights.changes(request);
+      if(Buffer.byteLength(JSON.stringify(page))>limits.maxInlineBytes)return {pageRef:this.publishPayload(ctx,page,{sourceAction:action})};
+      return page;
+    }
     if (['topicHeads','topicPage','topicApply'].includes(action)) {
       const ctx=this.context(request), topics=this.library.topicSync;
       if (action==='topicHeads') return topics.heads(request);
@@ -129,7 +136,7 @@ export class MobileSyncAdapter {
         return head;
       }
       const result=action==='identity'?this.identity(request):sync[action](request);
-      if(action==='identity')result.capabilities={...result.capabilities,stagedRecordAttachments:true,topicSync:true};
+      if(action==='identity')result.capabilities={...result.capabilities,stagedRecordAttachments:true,topicSync:true,collectionHighlights:true};
       return result;
     }
     if(setupActions.has(action)){

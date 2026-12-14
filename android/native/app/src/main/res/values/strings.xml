@@ -4,4 +4,10 @@
     <string name="title_activity_main">拾文</string>
     <string name="package_name">io.github.wyf929597870.shiwen</string>
     <string name="custom_url_scheme">io.github.wyf929597870.shiwen</string>
+    <string name="quick_note">记一笔</string>
+    <string name="note_idea">想法</string>
+    <string name="note_freewrite">自由书写</string>
+    <string name="note_journal">日记</string>
+    <string name="note_hint">写下此刻…</string>
+    <string name="note_save">保存</string>
 </resources>

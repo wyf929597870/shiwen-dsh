@@ -143,6 +143,7 @@ interface LibraryDao {
     fun topicKeys(prefix: String): List<String>
     @Query("SELECT COUNT(*) FROM library_meta l WHERE l.`key` LIKE 'topic-dirty:%' OR (l.`key` LIKE 'workspace-theme:%' AND NOT EXISTS(SELECT 1 FROM library_meta b WHERE b.`key` IN ('topic-base:' || substr(l.`key`,17), 'topic-dirty:' || substr(l.`key`,17))))")
     fun pendingTopics(): Int
+    @Query("SELECT COUNT(*) FROM library_meta WHERE `key` LIKE 'highlight-pending:%'") fun pendingHighlights(): Int
     @Query("SELECT value FROM library_meta WHERE `key` LIKE 'workspace-theme:%' ORDER BY `key`")
     fun workspaceThemes(): List<String>
     @Query("SELECT * FROM library_meta WHERE `key` LIKE 'phone-recommendation:card-%' AND `key`>:after ORDER BY `key` LIMIT 20")

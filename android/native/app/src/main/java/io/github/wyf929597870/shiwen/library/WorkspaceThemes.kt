@@ -55,10 +55,68 @@ internal class WorkspaceThemes(private val repo: LibraryRepository) {
         }
         return theme
     }
-    fun perform(request: JSONObject): Any = repo.db.runInTransaction(Callable {
+    private fun weekly(method: String, args: JSONObject): JSONObject {
+        require(args.getString("expectedLibraryId") == repo.libraryId) { "资料库已切换" }
+        val week = args.getString("week")
+        require(week.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) && java.time.LocalDate.parse(week).dayOfWeek == java.time.DayOfWeek.MONDAY)
+        val id = "b4dafd39-e262-4a66-a251-0000" + week.replace("-", "")
+        val theme = documents.read("workspace-theme:$id")
+        fun call(name: String, fields: JSONObject, createId: String? = null): JSONObject {
+            fields.put("expectedLibraryId", repo.libraryId)
+            return perform(JSONObject().put("method",name).put("args",fields), createId) as JSONObject
+        }
+        if (method == "themeWeekRead") return JSONObject().put("theme",theme?.let(::located) ?: JSONObject.NULL)
+        if (method == "themeWeekStart") {
+            val title = args.getString("title").trim()
+            if (theme == null) call("themeSave", JSONObject().put("title",title), id)
+            else require(theme.getString("title") == title) { "本周已有主题，请刷新查看" }
+            return JSONObject().put("id",id)
+        }
+
+        val requestId = UUID.fromString(args.getString("requestId")).toString()
+        val receiptKey = "weekly-write:$requestId"
+        val fingerprint = explorationHash(args)
+        repo.dao.meta(receiptKey)?.let {
+            val receipt = JSONObject(it)
+            require(receipt.getString("fingerprint") == fingerprint) { "请求编号已用于不同内容" }
+            return JSONObject().put("id",receipt.getString("id"))
+        }
+        requireNotNull(theme) { "请先设定本周主题" }
+        val kind = args.getString("kind")
+        val input = JSONObject().put("kind",kind).put("origin","personal").put("processing","original")
+            .put("contentDay",java.time.LocalDate.now().toString()).put("stage","draft")
+        if (kind == "idea") {
+            val body = args.getString("body")
+            require(body.isNotBlank() && body.length <= 10000) { "想法需在 1 到 10000 字之间" }
+            input.put("title",body.trim().lineSequence().first().take(120)).put("markdown",body)
+        } else {
+            val ids = args.getJSONArray("members")
+            require(kind == "article" && ids.length() in 1..500) { "请选择 1 到 500 条想法" }
+            val members = located(theme).getJSONArray("members")
+            val byId = (0 until members.length()).map { members.getJSONObject(it) }.associateBy { it.getString("id") }
+            val selected = (0 until ids.length()).map { index ->
+                val member = byId[ids.getString(index)]
+                require(member != null && member.getString("sourceKind") != "article" &&
+                    member.getJSONObject("location").getString("status") in setOf("current","moved")) { "所选原文已变化，请刷新后重新选择" }
+                member
+            }
+            input.put("title",theme.getString("title")).put("markdown",selected.joinToString("\n\n") { it.getString("quote") })
+                .put("sourceIds",JSONArray(selected.map { it.getString("sourceRecordId") }.distinct()))
+        }
+        val record = repo.create(requestId,input,1)
+        call("themeMemberAdd",JSONObject().put("themeId",id).put("revision",theme.getInt("revision"))
+            .put("sourceRecordId",record.id).put("sourceRevision",record.revision).put("field","body"))
+        repo.dao.putMeta(LibraryMeta(receiptKey, JSONObject().put("id",record.id).put("fingerprint",fingerprint).toString()))
+        return JSONObject().put("id",record.id)
+    }
+
+    fun perform(request: JSONObject): Any = perform(request, null)
+
+    private fun perform(request: JSONObject, newId: String?): Any = repo.db.runInTransaction(Callable {
         val method = request.getString("method")
         val args = request.optJSONObject("args") ?: JSONObject()
         when (method) {
+            "themeWeekRead", "themeWeekStart", "themeWeekWrite" -> weekly(method, args)
             "themeList" -> JSONArray(repo.dao.workspaceThemes().map { summary(JSONObject(it)) }.sortedBy { it.optString("title") })
             "themeRead" -> located(load(args.getString("id")))
             else -> {
@@ -68,7 +126,7 @@ internal class WorkspaceThemes(private val repo: LibraryRepository) {
                     require(it.getInt("revision") == args.getInt("revision")) { "主题已更新，请重新读取" }
                 } else {
                     require(method == "themeSave")
-                    JSONObject().put("id",UUID.randomUUID().toString()).put("revision",0).put("members",JSONArray())
+                    JSONObject().put("id",newId ?: UUID.randomUUID().toString()).put("revision",0).put("members",JSONArray())
                 }
                 val members = theme.getJSONArray("members")
                 val id = theme.getString("id")

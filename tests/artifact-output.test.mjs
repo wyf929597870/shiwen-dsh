@@ -34,3 +34,20 @@ test('custom output paths, symlink destinations and concurrent publishers are re
  await assert.rejects(artifactOutput({root,platform:'linux'}),/Unsafe/);
  assert.deepEqual(await readdir(join(root,'unrelated')),[]);
 });
+
+test('unpacked Linux links survive publication and a broken replacement preserves the prior build', async t => {
+ const root = await setup(t);
+ for (const target of ['binary', 'missing']) {
+  const output = await artifactOutput({root, platform:'linux', channel:'debug'});
+  try {
+   const app = join(output.directory, 'linux-unpacked');
+   await mkdir(app);
+   await writeFile(join(app, 'binary'), 'working');
+   await symlink(target, join(app, 'launcher'));
+   const publication = output.publish([app], {unpacked:true});
+   if (target === 'binary') await publication;
+   else await assert.rejects(publication);
+  } finally { await output.dispose(); }
+  assert.equal(await readFile(join(root, 'debug/linux/linux-unpacked/launcher'), 'utf8'), 'working');
+ }
+});

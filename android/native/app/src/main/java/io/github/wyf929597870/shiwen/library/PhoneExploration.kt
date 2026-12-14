@@ -511,6 +511,16 @@ internal class PhoneExploration(val repo: LibraryRepository) {
                 obj("items" to JSONArray(rs.map { obj("id" to it.id,"revision" to evidenceRevision(it),"origin" to it.origin,"day" to it.contentDay,"title" to it.title,"excerpt" to it.markdown.take(250)) }),
                     "nextOffset" to (a.optInt("offset")+20).takeIf { rs.size==20 })}
             "shiwen_exploration_read"->if(a.has("reviewItemId"))reviewDetail(get("exploration_reviews",a.getString("reviewItemId"))?:error("REVIEW_MISSING")) else detail(a.getString("questionId"))
+            "shiwen_exploration_questions_for_response"->{
+                val recordId=a.getString("recordId")
+                val items=rows("exploration_responses").filter { it.getString("record")==recordId }
+                    .sortedWith(compareByDescending<JSONObject> { it.optLong("linked_at") }.thenBy { it.getString("question") })
+                    .map { canonical(it.getString("question")) }.distinct().map { id ->
+                        val q=question(id)
+                        obj("questionId" to id,"text" to (q.stringValue("wording")?:q.getString("original")))
+                    }
+                obj("items" to JSONArray(items))
+            }
             "shiwen_exploration_list"->{
                 val view=a.optString("view","raw")
                 if(view=="reviews")page(rows("exploration_reviews").filter { it.isNull("resolution")&&(!a.has("reason")||a.getString("reason")==it.getString("reason")) }.map(::reviewDetail),a.optInt("cursor"))

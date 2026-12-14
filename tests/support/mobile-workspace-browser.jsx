@@ -5,7 +5,7 @@ export const leaveApp=()=>{};
 const libraryId='workbench-fixture';
 export const bootstrap=async()=>({libraryId,role:'standalone',integrity:'complete',pageGeneration:1});
 const make=(id,title,kind,markdown,extra={})=>({id,title,kind,markdown,revision:1,origin:'personal',contentDay:'2026-11-19',stage:'draft',sources:[],sourceIds:[],...extra});
-const rows=[make('idea','持续记录','idea','持续记录日常的细节'),make('web','记录的方法','web','用具体的观察练习持续记录'),
+const rows=[make('idea','持续记录','idea','持续记录日常的细节\n\n[读收藏](shiwen://record/web)'),make('web','记录的方法','web','用具体的观察练习持续记录 [读记录](record:idea)'+'\n\n用一段文字练习观察。'.repeat(70)),
   make('book','写作与观察','reading_note','',{annotation:JSON.stringify({schema:'shiwen.reading-note.v2',noteType:'excerpt',chapter:'观察生活',excerpts:[{text:'写日记时，先把眼前的细节记下来。',page:'12'}]})})];
 const otherThemes=Array.from({length:35},(_,i)=>({id:'topic-'+i,title:'观察笔记 '+(i+1),summary:'示例说明',revision:1,memberCount:0,members:[]}));
 const sample=otherThemes.at(-2);
@@ -22,6 +22,7 @@ export async function call(method,args={}){
  case 'recordDraftRead':case 'readDraft':return {draft:null,nextGeneration:0};
  case 'agentConversations':return {activeId:'session',items:[{id:'session',title:'日常记录'}]};
  case 'agentRecent':return {items:[]};
+ case 'collectionHighlights':return {result:[]};
  case 'legacyAnnotationDrafts':return {recordIds:[]};
  case 'recordList':if(args.excludeKind==='article')return {items:[],nextCursor:null};return {items:rows.filter(x=>(!args.kind||x.kind===args.kind)&&(!args.section||x.kind===({library:'idea',collections:'web'}[args.section]))),nextCursor:null};
  case 'recordReferenceTitles':return {items:rows.filter(row=>args.ids.includes(row.id)).map(({id,title})=>({id,title,deleted:false}))};
@@ -60,10 +61,26 @@ async function run(){
  await section('收藏');await wait(()=>el('.record-list-row')?.textContent.includes('记录的方法'));
  await click(()=>el('.record-list-row'));
  const body=await wait(()=>el('.record-reading .markdown-view'));
- const info=el('.record-reading .sw-article-tools');
+ const info=el('.record-reading .sw-document-info');
  if(body.getBoundingClientRect().top>=innerHeight/2||info.open||el('.record-reading .record-date').checkVisibility())throw Error('收藏详情首屏应优先显示正文');
- info.querySelector('summary').click();
+ await click(()=>body.querySelector('a[data-record-id="idea"]'));
+ await wait(()=>el('.mw-source h1')?.textContent==='持续记录');
+ await click(()=>el('.mw-source a[data-record-id="web"]'));
+ await wait(()=>el('.mw-source h1')?.textContent==='记录的方法');
+ await click(()=>button('‹ 返回',el('.mw-source')));
+ await wait(()=>!el('.mw-source'));
+ body.querySelectorAll('p')[40].scrollIntoView({block:'center'});
+ const entry=await wait(()=>el('.record-detail-head .sw-highlight-entry'));
+ const rect=entry.getBoundingClientRect(),infoRect=el('.record-detail-head .sw-info-trigger').getBoundingClientRect();
+ if(body.firstElementChild.getBoundingClientRect().bottom>=0 || rect.right>infoRect.left || Math.abs(rect.top-infoRect.top)>6 ||
+    document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)!==entry)throw Error('向下阅读时应能点到信息旁的本篇划线');
+ entry.click();await wait(()=>el('.sw-highlight-dialog[open]'));
+ await click(()=>button('关闭',el('.sw-highlight-dialog')));
+ await click(()=>button('信息',el('.record-detail-head')));
+ const box=info.getBoundingClientRect();
+ if(!info.matches(':modal')||box.left<12||box.top<12||Math.abs(box.left+box.right-innerWidth)>1||Math.abs(box.top+box.bottom-innerHeight)>1)throw Error(`资料信息应在屏幕中央弹出 (viewport ${innerWidth}x${innerHeight}, bounds ${box.x},${box.y} ${box.width}x${box.height}, margin ${getComputedStyle(info).margin})`);
  if(!el('.record-reading .record-date').checkVisibility())throw Error('展开后应能核对来源日期');
+ window.__shiwenBack();await wait(()=>!info.open&&body.checkVisibility());
  window.__shiwenBack();await wait(()=>el('.record-list-row'));
  // The OS back callback and edge gesture must both return to the previous section.
  window.__shiwenBack();
@@ -145,6 +162,8 @@ async function run(){
  if(navItems.length!==6||navItems.some(r=>r.top!==navItems[0].top||r.width<44||r.right>innerWidth+1))throw Error('底栏入口未在一行完整显示');
  input(await wait(()=>el('.mw-search input')),'日记');await click(()=>el('.sw-search-result'));
  await wait(()=>el('.mw-source mark')?.textContent.includes('日记'));
+ await click(()=>button('信息',el('.mw-source')));
+ window.__shiwenBack();await wait(()=>el('.mw-source')?.open&&!el('.mw-source .sw-document-info').open);
  await click(()=>button('加入主题',el('.mw-source')));
  const add=()=>el('.mw-source .sw-theme-popover');await wait(add);
  await click(()=>[...add().querySelectorAll('button')].find(b=>!b.disabled&&/加入|添加/.test(b.textContent)));
@@ -155,6 +174,9 @@ async function run(){
  await wait(()=>el('.rn-mode-detail .rn-detail-excerpt'));
  if(el('.rn-detail-excerpt').getBoundingClientRect().top>=innerHeight/2)throw Error('读书笔记首屏应显示摘录');
  if(el('.rn-detail-thought'))throw Error('Empty reflection');
+ await click(()=>button('信息',el('.rn-detail')));
+ await wait(()=>el('.sw-document-info[open] .rn-detail-meta')?.checkVisibility());
+ window.__shiwenBack();await wait(()=>!el('.sw-document-info[open]')&&el('.rn-detail-excerpt'));
  if(new URLSearchParams(location.search).get('screen')==='reading')return;
  await click(()=>button('展开相关内容'));
  const tree=await wait(()=>el('.mw-related-tree'));
@@ -199,9 +221,11 @@ async function run(){
  if(rows.at(-1).kind!=='article'||rows.at(-1).sourceIds.length!==2)throw Error('Outline source links');
  const ids=rows.at(-1).sourceIds;
  const titles=ids.map(id=>rows.find(row=>row.id===id).title);
+ if(el('.record-reading .record-date')?.checkVisibility())throw Error('文章展开了日期详情');
+ await click(()=>button('信息',el('.record-detail-head')));
  const links=await wait(()=>{const list=[...document.querySelectorAll('.sw-article-references button')];return list.length===titles.length&&list;});
  if(links.some((link,i)=>link.textContent!==titles[i]))throw Error('引用标题或顺序不正确');
- if(el('.record-reading .record-date')?.checkVisibility())throw Error('文章展开了日期详情');
+ if(!links.every(link=>link.closest('.sw-document-info[open]')&&link.checkVisibility()))throw Error('引用素材应在资料信息弹窗中');
  links[0].click();
  await wait(()=>el('.mw-source h1')?.textContent===titles[0]);
  await click(()=>button('‹ 返回',el('.mw-source')));

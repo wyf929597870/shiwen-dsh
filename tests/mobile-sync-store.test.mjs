@@ -324,3 +324,91 @@ test('full reconciliation stages a frozen manifest and merges a source-only bran
   assert.equal(store.mobileSync().reconcileComplete({taskId:secondTaskId,fencingToken:secondBegin.fencingToken}).state,'completed');
   const finalIdentity=store.mobileSync().identity({protocolVersion:'1.0.0-draft.3',deviceId}),finalManifest=store.mobileSync().bootstrapBegin({libraryId:finalIdentity.libraryId,epoch:finalIdentity.epoch,deviceId}),replicatedBranches=store.mobileSync().bootstrapPage({snapshotId:finalManifest.snapshotId,entityType:'branches'}).items;assert.equal(replicatedBranches.length,1);assert.equal(replicatedBranches[0].attachments[0].id,attachmentId);
 });
+
+test('merge adds a verified phone snapshot without replacing desktop identity, history or concurrent writes',t=>{
+  const phone=isolated(t), desktop=isolated(t), day='2026-11-30';
+  const from=phone.save({kind:'journal',day,body:'手机随记'});
+  const image=phone.attachmentAdd({record:from.id,name:'照片.txt',data:Buffer.from('phone attachment').toString('base64')});
+  const original=desktop.save({kind:'journal',day,body:'电脑原文'});
+  const client={deviceId:randomUUID(),protocolVersion:'1.0.0-draft.3'};
+  const sender=phone.mobileSync(),receiver=desktop.mobileSync();
+  const source=sender.identity(client),target=receiver.identity(client);
+  const snapshot=sender.bootstrapBegin({...source,...client});
+  const manifest=structuredClone(snapshot.manifest);
+  delete manifest.manifestDigest;
+  const updated='2026-11-30T12:30:00.000Z';
+  const theme={id:randomUUID(),title:'手机摘录',summary:'',updated,members:[{id:randomUUID(),sourceLibraryId:source.libraryId,
+    sourceRecordId:from.id,sourceRevision:1,sourceTitle:'随记',sourceKind:'journal',field:'body',whole:true,
+    quote:'手机随记',start:0,end:4,created:updated}]};
+  const question=randomUUID();
+  const extras={themes:[theme],highlights:[],exploration:[{kind:'exploration_questions',data:{id:question,type:'question',original:'怎么写？',normalized:'怎么写',status:'pending',revision:1}}]};
+  for(const [key,items] of Object.entries(extras)){
+    manifest.entityTypes.push(key);manifest.counts[key]=items.length;manifest.entityDigests[key]=fingerprint(items);
+  }
+  manifest.manifestDigest=fingerprint(manifest);
+  const setupId=randomUUID();
+  const args={setupId,mode:'merge',libraryId:source.libraryId,sourceEpoch:source.epoch,manifestDigest:manifest.manifestDigest,
+    manifest,expectedLibraryId:target.libraryId,expectedEpoch:target.epoch,targetGeneration:target.targetGeneration};
+  const {fencingToken}=receiver.setupBegin(args),task={setupId,fencingToken};
+  const later=desktop.save({kind:'idea',body:'传输期间的新增'});
+  for(const entityType of manifest.entityTypes){
+    const items=extras[entityType]??sender.bootstrapPage({snapshotId:snapshot.snapshotId,entityType}).items;
+    if(items.length)receiver.setupPage({...task,entityType,startOrdinal:0,items});
+  }
+  assert.throws(()=>receiver.setupCommit(task),/SETUP_NOT_READY/);
+  assert.equal(desktop.get(original.id).body,'电脑原文');
+  for(const file of sender.bootstrapPage({snapshotId:snapshot.snapshotId,entityType:'attachments'}).items){
+    const bytes=Buffer.from(phone.attachment({id:file.id}).data,'base64');
+    receiver.setupBlobStore({...task,attachmentId:file.id,recordId:file.recordId,name:file.name,bytes,digest:file.hash});
+  }
+  const result=receiver.setupCommit(task);
+  assert.deepEqual(receiver.setupCommit(task),result);
+  const delta=receiver.changes({...client,libraryId:target.libraryId,epoch:target.epoch,cursor:target.revision});
+  assert.ok(delta.events.filter(e=>e.recordId===from.id).length>=2);
+  assert.ok(delta.events.some(e=>e.recordId===from.id&&e.activities.length));
+  assert.equal(result.libraryId,target.libraryId);assert.equal(result.epoch,target.epoch);
+  assert.equal(desktop.get(later.id).body,'传输期间的新增');
+  assert.equal(desktop.journalForDay(day).id,original.id);
+  const member=desktop.themeRead({id:theme.id}).members[0];
+  assert.equal(member.sourceRecordId,original.id);assert.equal(member.location.status,'current');
+  assert.match(desktop.get(original.id).body,/电脑原文[\s\S]*手机随记/);
+  assert.ok(desktop.get(from.id).deleted);assert.equal(desktop.attachments({record:original.id}).length,1);
+  assert.deepEqual(desktop.attachment({id:image}).data,phone.attachment({id:image}).data);
+  const next=receiver.bootstrapBegin({...target,...client});
+  assert.ok(receiver.bootstrapPage({snapshotId:next.snapshotId,entityType:'versions'}).items.some(v=>v.recordId===from.id));
+  assert.throws(()=>receiver.setupBegin({...args,setupId:randomUUID()}),/OPERATION_REUSED/);
+});
+
+test('restored phone library with colliding identifiers keeps both articles, linked sources and image bytes',t=>{
+  const library=isolated(t);
+  const idea=library.save({kind:'idea',title:'想法',body:'共同祖本'});
+  let article=library.save({kind:'article',title:'文章',body:'草稿',sourceIds:[idea.id]});
+  const fileId=library.attachmentAdd({record:article.id,name:'原图',data:Buffer.from('image').toString('base64')});
+  article=library.get(article.id);
+  library.updateRecord({id:article.id,revision:article.revision,body:`![照片](attachment:${fileId})`});
+  const sync=library.mobileSync(),deviceId=randomUUID(),target=sync.identity({protocolVersion:'1.0.0-draft.3',deviceId});
+  const begin=sync.bootstrapBegin({...target,deviceId}),manifest=structuredClone(begin.manifest);
+  delete manifest.manifestDigest;
+  manifest.libraryId=randomUUID();
+  for(const type of ['themes','highlights','exploration']){
+    manifest.entityTypes.push(type);manifest.counts[type]=0;manifest.entityDigests[type]=fingerprint([]);
+  }
+  manifest.manifestDigest=fingerprint(manifest);
+  const task=sync.setupBegin({setupId:randomUUID(),mode:'merge',libraryId:manifest.libraryId,sourceEpoch:target.epoch,
+    expectedLibraryId:target.libraryId,expectedEpoch:target.epoch,targetGeneration:target.targetGeneration,manifest,manifestDigest:manifest.manifestDigest});
+  for(const entityType of begin.manifest.entityTypes){
+    const {items}=sync.bootstrapPage({snapshotId:begin.snapshotId,entityType});
+    if(items.length)sync.setupPage({...task,entityType,startOrdinal:0,items});
+    if(entityType==='attachments')for(const file of items)
+      sync.setupBlobStore({...task,attachmentId:file.id,recordId:file.recordId,name:file.name,digest:file.hash,bytes:Buffer.from('image')});
+  }
+  sync.setupCommit(task);
+  const copy=library.snapshot().records.find(r=>r.kind==='article'&&r.id!==article.id);
+  assert.ok(copy);
+  const material=library.get(copy.id).sourceIds[0];
+  assert.notEqual(material,idea.id);assert.equal(library.get(material).body,'共同祖本');
+  const image=library.attachments({record:copy.id})[0];
+  assert.notEqual(image.id,fileId);assert.ok(library.get(copy.id).body.includes('attachment:'+image.id));
+  assert.ok(library.get(article.id).body.includes('attachment:'+fileId));
+  assert.equal(library.attachment({id:image.id}).data,library.attachment({id:fileId}).data);
+});

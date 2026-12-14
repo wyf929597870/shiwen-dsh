@@ -162,3 +162,32 @@ test('category search filters before ranking and global results locate the match
  assert.equal(global.total,4);
  assert.equal(global.items.find(item=>item.recordId==='b').cardId,'b:1');
 });
+
+test('idle background checks skip snapshots and notice both local and external writes',async t=>{
+ const directory=mkdtempSync(join(tmpdir(),'shiwen-search-idle-')),path=join(directory,'library.sqlite');
+ const library=createStore(path);
+ const snapshot=library.searchSnapshot;
+ let scans=0;
+ library.searchSnapshot=()=>{scans++;return snapshot();};
+ t.mock.timers.enable({apis:['setInterval']});
+ const index=createSearchIndex({library,directory:join(directory,'search'),embed,countTokens,modelVersion:'test'});
+ t.after(async()=>{await index.close();library.close();rmSync(directory,{recursive:true,force:true});});
+ index.start();
+ const initial=scans;
+ for(let i=0;i<6;i++)t.mock.timers.tick(10_000);
+ assert.equal(scans,initial);
+
+ const saved=library.save({kind:'freewrite',title:'隔离样本',body:'开始行动'});
+ t.mock.timers.tick(10_000);
+ assert.equal(scans,initial+1);
+ await waitReady(index);
+ assert.equal(index.status().completed,1);
+
+ const other=new DatabaseSync(path);
+ try{other.prepare('UPDATE records SET deleted=1 WHERE id=?').run(saved.id);}finally{other.close();}
+ t.mock.timers.tick(10_000);
+ assert.equal(scans,initial+2);
+ assert.equal(index.status().total,0);
+ t.mock.timers.tick(10_000);
+ assert.equal(scans,initial+2);
+});

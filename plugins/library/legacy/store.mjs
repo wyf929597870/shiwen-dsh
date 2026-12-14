@@ -1,3 +1,4 @@
+import {createHighlights,validateHighlight} from '../src/highlights.mjs';
 import {validateReadingNote,decodeReadingNote,readingNoteFields} from './reading-note.mjs';
 import {createExplorationStore,explorationTables} from '../src/exploration/store.mjs';
 import {createAssistStore} from '../src/assist/store.mjs';
@@ -16,6 +17,7 @@ import {updateMarkdownDoc,markdownSource,markdownSegments} from './markdown.mjs'
 import {createMobileSyncStore} from '../src/sync/store.mjs';
 import {contentHash} from '../src/sync/canonical.mjs';
 import {createTopicSync} from '../src/topics/sync.mjs';
+import {weeklyTopics} from '../src/topics/weekly.mjs';
 import {topicsDDL,createTopicStore,validateTopicBackup} from '../src/topics/store.mjs';
 import {relationsDDL,createRelationsStore,validateRelationsBackup} from '../src/relations/store.mjs';
 const stamp=()=>new Date().toISOString();
@@ -108,6 +110,8 @@ export function createStore(path,{recover=true}={}) {
   CREATE TABLE IF NOT EXISTS sync_manifests(
     digest TEXT PRIMARY KEY, high_watermark INTEGER NOT NULL, epoch TEXT NOT NULL, created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS sync_merge_mapping(source_library TEXT NOT NULL,target_library TEXT NOT NULL,
+    source_id TEXT NOT NULL,target_id TEXT NOT NULL,PRIMARY KEY(source_library,target_library,source_id));
   CREATE TABLE IF NOT EXISTS sync_setups(
     id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,request_fingerprint TEXT NOT NULL,mode TEXT NOT NULL,
     library_id TEXT NOT NULL,source_epoch TEXT,manifest_digest TEXT NOT NULL,manifest TEXT NOT NULL,
@@ -250,12 +254,14 @@ export function createStore(path,{recover=true}={}) {
   };
   const getSetting=(key,fallback=null)=>{const r=db.prepare('SELECT value FROM settings WHERE key=?').get(key);return r?parse(r.value):fallback;};
   const setSetting=(key,value)=>db.prepare('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,JSON.stringify(value));
-  function consolidateJournals(){
+  function consolidateJournals(importedIds,onMerge){
     return db.transaction(()=>{
       const days=new Set();let merged=0;
-      for(const summary of orderedRecords().filter(row=>row.kind==='journal'&&row.contentDay)){
+      const journals=orderedRecords().filter(row=>row.kind==='journal'&&row.contentDay);
+      if(importedIds)journals.sort((a,b)=>Number(importedIds.has(a.id))-Number(importedIds.has(b.id)));
+      for(const summary of journals){
         if(!days.has(summary.contentDay)){days.add(summary.contentDay);continue;}
-        const duplicate=get(summary.id),target=journalForDay(summary.contentDay);
+        const duplicate=get(summary.id),target=journals.find(row=>row.contentDay===summary.contentDay);
         const images=new Map(db.prepare('SELECT * FROM attachments WHERE record=?').all(duplicate.id).map(image=>[image.id,image]));
         for(const link of duplicate.importInfo?.links??[])if(link.attachment&&!images.has(link.attachment)){
           const image=db.prepare('SELECT * FROM attachments WHERE id=?').get(link.attachment);if(image)images.set(image.id,image);
@@ -277,7 +283,7 @@ export function createStore(path,{recover=true}={}) {
         // Preserve the old record, versions and original attachments in the recycle
         // bin. The active diary receives copies, including each span's authorship.
         api.remove({id:duplicate.id,revision:duplicate.revision});
-        save({kind:'journal',day:summary.contentDay,doc,origin:duplicate.origin,reason:'合并同日日记'},
+        const combined=save({kind:'journal',day:summary.contentDay,doc,origin:duplicate.origin,reason:'合并同日日记'},
           {inTransaction:true,archive:true,beforeSync:row=>{
             for(const image of copies)db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?)').run(image.id,row.id,image.name,image.data,image.created);
             for(const table of ['external_sources','record_sources'])for(const source of db.prepare(`SELECT * FROM ${table} WHERE record=?`).all(duplicate.id)){
@@ -287,6 +293,7 @@ export function createStore(path,{recover=true}={}) {
             for(const link of db.prepare('SELECT article FROM links WHERE material=?').all(duplicate.id))db.prepare('INSERT OR IGNORE INTO links VALUES(?,?)').run(link.article,target.id);
             db.prepare('DELETE FROM links WHERE material=?').run(duplicate.id);
           }});
+        onMerge?.(duplicate,combined);
         merged++;
       }
       return merged;
@@ -404,10 +411,10 @@ export function createStore(path,{recover=true}={}) {
     totals.net=totals.added-totals.removed;
     return {...range,totals,daily,historical:historical.map(decode),undated:records.filter(r=>!r.deleted&&(imported.has(r.id)?!imported.get(r.id).day&&imported.get(r.id).path!==':assets':recordDates.has(r.id)&&!recordDates.get(r.id).day)).length,edits:rows,articles:records.filter(x=>active.has(x.id)&&!x.deleted).map(decode),collected:collectedRecords.map(decode)};
   }
-  function exportBackup(){const payload={schema:21,explorationTimezone:api.exploration.timezone(),libraryId:syncMeta('sync_library_id'),created:stamp(),drafts:{capture:getSetting('captureDraft',''),origin:getSetting('captureDraftOrigin','personal'),editing:getSetting('editingDraft')},tables:{}};for(const table of ['records','links','versions','edits','memories','messages','runs','attachments','imports','agent_documents','agent_sessions','memory_events','conversations','conversation_sources','conversation_drafts','record_sources','record_dates','agent_actions','dsh_record_sources','external_sources','sync_changes','sync_activities','sync_receipts','sync_journal_inputs','sync_record_sources','sync_version_sources','sync_version_parents','sync_branches','sync_branch_blobs','workbench_image_stages','workbench_image_receipts','workbench_drafts','annotation_relations','themes','theme_members','record_relations','assist_data',...explorationTables])payload.tables[table]=db.prepare(`SELECT * FROM ${table}`).all();return JSON.stringify({format:'shiwen-backup',payload,sha256:createHash('sha256').update(JSON.stringify(payload)).digest('hex')});}
+  function exportBackup(){const payload={schema:22,explorationTimezone:api.exploration.timezone(),libraryId:syncMeta('sync_library_id'),created:stamp(),drafts:{capture:getSetting('captureDraft',''),origin:getSetting('captureDraftOrigin','personal'),editing:getSetting('editingDraft')},tables:{}};for(const table of ['records','links','versions','edits','memories','messages','runs','attachments','imports','agent_documents','agent_sessions','memory_events','conversations','conversation_sources','conversation_drafts','record_sources','record_dates','agent_actions','dsh_record_sources','external_sources','sync_changes','sync_activities','sync_receipts','sync_journal_inputs','sync_record_sources','sync_version_sources','sync_version_parents','sync_branches','sync_branch_blobs','workbench_image_stages','workbench_image_receipts','workbench_drafts','annotation_relations','themes','theme_members','record_relations','assist_data','collection_highlights',...explorationTables])payload.tables[table]=db.prepare(`SELECT * FROM ${table}`).all();return JSON.stringify({format:'shiwen-backup',payload,sha256:createHash('sha256').update(JSON.stringify(payload)).digest('hex')});}
   function restoreBackup(raw,{requireEmpty=false}={}){
     if(typeof raw!=='string'||raw.length>1000000000)throw new Error('备份文件过大或无效');
-    const b=parse(raw);if(b.format!=='shiwen-backup'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21].includes(b.payload?.schema)||b.sha256!==createHash('sha256').update(JSON.stringify(b.payload)).digest('hex'))throw new Error('备份格式或校验不通过');
+    const b=parse(raw);if(b.format!=='shiwen-backup'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22].includes(b.payload?.schema)||b.sha256!==createHash('sha256').update(JSON.stringify(b.payload)).digest('hex'))throw new Error('备份格式或校验不通过');
     if(b.payload.schema===1)for(const row of b.payload.tables.messages??[])row.context='{}';
     if(b.payload.schema<3)b.payload.tables.imports=[];
     if(b.payload.schema<4){for(const table of ['agent_documents','agent_sessions','memory_events','conversations','conversation_sources','conversation_drafts','record_sources','record_dates','agent_actions'])b.payload.tables[table]=[];for(const row of b.payload.tables.memories??[])Object.assign(row,{...memoryDefaults,...row,category:row.scope==='global'?(row.category??'memory'):'project'});}
@@ -424,6 +431,7 @@ export function createStore(path,{recover=true}={}) {
     if(b.payload.schema<15)b.payload.tables.annotation_relations=[];
     if(b.payload.schema<16){b.payload.tables.themes=[];b.payload.tables.theme_members=[];}else if(typeof b.payload.libraryId!=='string'||!b.payload.libraryId.trim()||b.payload.libraryId.length>100)throw Error('备份资料库身份无效');
     if(b.payload.schema<17)b.payload.tables.record_relations=[];
+    if(b.payload.schema<22)b.payload.tables.collection_highlights=[];
     if(b.payload.schema<21)b.payload.tables.exploration_steps=[];
     if(b.payload.schema<20)b.payload.tables.exploration_clues=[];
     if(b.payload.schema<19)for(const table of explorationTables.slice(8))b.payload.tables[table]=[];
@@ -436,13 +444,17 @@ export function createStore(path,{recover=true}={}) {
     }
     for(const r of b.payload.tables.exploration_responses){r.passage??=null;if(b.payload.schema<20)r.linked_at??=0;}
     for(const period of b.payload.tables.exploration_periods)period.seen??='[]';
-    const tables=['records','links','versions','edits','memories','messages','runs','attachments','imports','agent_documents','agent_sessions','memory_events','conversations','conversation_sources','conversation_drafts','record_sources','record_dates','agent_actions','dsh_record_sources','external_sources','sync_changes','sync_activities','sync_receipts','sync_journal_inputs','sync_record_sources','sync_version_sources','sync_version_parents','sync_branches','sync_branch_blobs','workbench_image_stages','workbench_image_receipts','workbench_drafts','annotation_relations','themes','theme_members','record_relations','assist_data',...explorationTables];
+    const tables=['records','links','versions','edits','memories','messages','runs','attachments','imports','agent_documents','agent_sessions','memory_events','conversations','conversation_sources','conversation_drafts','record_sources','record_dates','agent_actions','dsh_record_sources','external_sources','sync_changes','sync_activities','sync_receipts','sync_journal_inputs','sync_record_sources','sync_version_sources','sync_version_parents','sync_branches','sync_branch_blobs','workbench_image_stages','workbench_image_receipts','workbench_drafts','annotation_relations','themes','theme_members','record_relations','assist_data','collection_highlights',...explorationTables];
     for(const table of tables){if(!Array.isArray(b.payload.tables[table]))throw new Error('备份缺少数据表');const columns=db.prepare(`PRAGMA table_info(${table})`).all().map(x=>x.name);for(const row of b.payload.tables[table]){if(Object.keys(row).length!==columns.length||!columns.every(k=>Object.hasOwn(row,k)))throw new Error('备份字段不匹配');if(table==='records'){if(![...kinds,'ai_annotation'].includes(row.kind)||!origins.includes(row.origin))throw new Error('备份内容类型错误');readDoc(parse(row.doc),row.origin);}}}
     // Imported historical cards and preferences belong to the restored records.
     // Receipts are tied to the caller and source library identity.
     b.payload.tables.assist_data=b.payload.tables.assist_data.filter(r=>r.library===b.payload.libraryId&&
       (r.kind!=='receipt'||r.library===syncMeta('sync_library_id'))).map(r=>({...r,library:syncMeta('sync_library_id')}));
     if(b.payload.libraryId!==syncMeta('sync_library_id'))b.payload.tables.exploration_receipts=[];
+    for(const item of b.payload.tables.collection_highlights){
+      const highlight=validateHighlight(parse(item.data));
+      if(item.record!==highlight.recordId||item.id!==highlight.id||!Number.isSafeInteger(item.seq)||item.seq<1)throw Error('备份划线无效');
+    }
     validateTopicBackup(b.payload.tables.themes,b.payload.tables.theme_members);
     validateRelationsBackup(b.payload.tables.record_relations);
     if(b.payload.schema>=16)for(const member of b.payload.tables.theme_members)if(member.source_library_id===b.payload.libraryId)member.source_library_id=syncMeta('sync_library_id');else if(member.source_library_id===syncMeta('sync_library_id'))member.source_blocked=1;
@@ -468,14 +480,14 @@ export function createStore(path,{recover=true}={}) {
     })();db.transaction(()=>{for(const version of db.prepare('SELECT id,record FROM versions ORDER BY record,revision,id').all())if(!db.prepare('SELECT 1 FROM sync_version_parents WHERE version_id=?').get(version.id)){const previous=db.prepare('SELECT id FROM versions WHERE record=? AND revision<(SELECT revision FROM versions WHERE id=?) ORDER BY revision DESC LIMIT 1').get(version.record,version.id);db.prepare('INSERT INTO sync_version_parents VALUES(?,?)').run(version.id,JSON.stringify(previous?[previous.id]:[]));}})();consolidateJournals();return true;
   }
   function originalVersionInfo({id}){const row=get(id);if(!row||row.deleted||row.kind==='ai_annotation')throw Error('原文不存在');const version=db.prepare('SELECT id,doc FROM versions WHERE record=? AND revision=?').get(id,row.revision);if(!version)throw Error('原文版本不存在');return {recordId:id,versionId:version.id,contentHash:hash(markdownSource(parse(version.doc))),revision:row.revision};}
-  function annotationMutation(action,args,fn){const {requestId}=args;requireText(requestId,100);if(!requestId)throw Error('请求标识不能为空');const fingerprint=hash(JSON.stringify([action,args]));return db.transaction(()=>{const prior=db.prepare('SELECT result FROM operations WHERE id=?').get(requestId);if(prior){const saved=parse(prior.result);if(saved.annotationFingerprint!==fingerprint)throw Error('重复操作的参数不一致');return saved.result;}const result=fn();db.prepare('INSERT INTO operations VALUES(?,?)').run(requestId,JSON.stringify({annotationFingerprint:fingerprint,result}));return result;})();}
+  function receiptedMutation(action,args,fn){const {requestId}=args;requireText(requestId,100);if(!requestId)throw Error('请求标识不能为空');const fingerprint=hash(JSON.stringify([action,args]));return db.transaction(()=>{const prior=db.prepare('SELECT result FROM operations WHERE id=?').get(requestId);if(prior){const saved=parse(prior.result);if(saved.annotationFingerprint!==fingerprint)throw Error('重复操作的参数不一致');return saved.result;}const result=fn();db.prepare('INSERT INTO operations VALUES(?,?)').run(requestId,JSON.stringify({annotationFingerprint:fingerprint,result}));return result;})();}
   function attachAnnotationImages(args,id){if(args.imageIds===undefined)return;const ids=args.imageIds;for(const imageId of ids){const image=db.prepare('SELECT * FROM workbench_image_stages WHERE id=?').get(imageId);if(!image)throw Error('图片暂存已丢失');const bytes=Buffer.from(image.data,'base64');if(hash(bytes)!==image.digest)throw Error('图片完整性校验失败');imageType(bytes);db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?)').run(image.id,id,image.name,image.data,stamp());db.prepare('DELETE FROM workbench_image_stages WHERE id=?').run(image.id);}}
   function correctRecordOrigin({id,revision,origin,requestId},{beforeSync}={}){if(!requestId)throw Error('请求标识不能为空');return updateRecord({id,revision,origin},{allowOriginCorrection:true,operationId:requestId,beforeSync});}
-  function annotationCreate(args,{beforeSync}={}){return annotationMutation('create',args,()=>{const {originalId,originalVersionId,originalContentHash,title='',body}=args;if(args.imageIds!==undefined)api.validateWorkbenchImages({body,imageIds:args.imageIds});const original=get(originalId);if(!original||original.deleted||original.kind==='ai_annotation')throw Error('原文不存在');const version=db.prepare('SELECT doc FROM versions WHERE id=? AND record=?').get(originalVersionId,originalId);if(!version)throw Error('原文版本不存在');const digest=hash(markdownSource(parse(version.doc)));if(originalContentHash!==undefined&&originalContentHash!==digest)throw Error('原文内容校验失败');let result=save({kind:'ai_annotation',title,body},{inTransaction:true,sync:false,allowAnnotation:true});db.prepare('INSERT INTO annotation_relations VALUES(?,?,?,?)').run(result.id,originalId,originalVersionId,digest);result=get(result.id);attachAnnotationImages(args,result.id);beforeSync?.(result);appendSyncChange(result.id,'create');return result;});}
+  function annotationCreate(args,{beforeSync}={}){return receiptedMutation('create',args,()=>{const {originalId,originalVersionId,originalContentHash,title='',body}=args;if(args.imageIds!==undefined)api.validateWorkbenchImages({body,imageIds:args.imageIds});const original=get(originalId);if(!original||original.deleted||original.kind==='ai_annotation')throw Error('原文不存在');const version=db.prepare('SELECT doc FROM versions WHERE id=? AND record=?').get(originalVersionId,originalId);if(!version)throw Error('原文版本不存在');const digest=hash(markdownSource(parse(version.doc)));if(originalContentHash!==undefined&&originalContentHash!==digest)throw Error('原文内容校验失败');let result=save({kind:'ai_annotation',title,body},{inTransaction:true,sync:false,allowAnnotation:true});db.prepare('INSERT INTO annotation_relations VALUES(?,?,?,?)').run(result.id,originalId,originalVersionId,digest);result=get(result.id);attachAnnotationImages(args,result.id);beforeSync?.(result);appendSyncChange(result.id,'create');return result;});}
   function annotationRead({id}){const row=get(id);if(!row||row.kind!=='ai_annotation'||row.deleted||!row.annotationOf||!get(row.annotationOf.recordId)||get(row.annotationOf.recordId).deleted)throw Error('批注不存在');return row;}
   function annotationList({originalId,deleted=false}){if(typeof deleted!=='boolean')throw Error('删除状态无效');const parent=get(originalId);if(!parent||parent.deleted||parent.kind==='ai_annotation')return [];return db.prepare('SELECT record_id FROM annotation_relations WHERE original_id=? ORDER BY rowid DESC').all(originalId).map(x=>get(x.record_id)).filter(x=>x&&Boolean(x.deleted)===deleted);}
-  function annotationUpdate(args,{beforeSync}={}){return annotationMutation('update',args,()=>{const old=annotationRead(args);if(args.imageIds!==undefined)api.validateWorkbenchImages({id:old.id,body:args.body??markdownSource(old.doc),imageIds:args.imageIds});if(args.revision!==old.revision)throw Error('内容已被更新');if(args.title===undefined&&args.body===undefined)throw Error('请提供要修改的字段');return save({id:old.id,revision:args.revision,title:args.title,doc:args.body===undefined?old.doc:updateMarkdownDoc(old.doc,args.body,'ai','ai')},{inTransaction:true,allowAnnotation:true,beforeSync:record=>{attachAnnotationImages(args,record.id);beforeSync?.(record);}});});}
-  function annotationState(action,args){return annotationMutation(action,args,()=>{const old=get(args.id);if(!old||old.kind!=='ai_annotation'||old.revision!==args.revision||Boolean(old.deleted)!==(action==='restore'))throw Error('批注状态已变更');if(!get(old.annotationOf.recordId)||get(old.annotationOf.recordId).deleted)throw Error('原文不存在');db.prepare('UPDATE records SET deleted=?,revision=revision+1 WHERE id=?').run(action==='delete'?1:0,args.id);addCurrentVersion(args.id,action==='delete'?'删除批注':'恢复批注');appendSyncChange(args.id,action,{createActivity:false,preserveSources:true});return get(args.id);});}
+  function annotationUpdate(args,{beforeSync}={}){return receiptedMutation('update',args,()=>{const old=annotationRead(args);if(args.imageIds!==undefined)api.validateWorkbenchImages({id:old.id,body:args.body??markdownSource(old.doc),imageIds:args.imageIds});if(args.revision!==old.revision)throw Error('内容已被更新');if(args.title===undefined&&args.body===undefined)throw Error('请提供要修改的字段');return save({id:old.id,revision:args.revision,title:args.title,doc:args.body===undefined?old.doc:updateMarkdownDoc(old.doc,args.body,'ai','ai')},{inTransaction:true,allowAnnotation:true,beforeSync:record=>{attachAnnotationImages(args,record.id);beforeSync?.(record);}});});}
+  function annotationState(action,args){return receiptedMutation(action,args,()=>{const old=get(args.id);if(!old||old.kind!=='ai_annotation'||old.revision!==args.revision||Boolean(old.deleted)!==(action==='restore'))throw Error('批注状态已变更');if(!get(old.annotationOf.recordId)||get(old.annotationOf.recordId).deleted)throw Error('原文不存在');db.prepare('UPDATE records SET deleted=?,revision=revision+1 WHERE id=?').run(action==='delete'?1:0,args.id);addCurrentVersion(args.id,action==='delete'?'删除批注':'恢复批注');appendSyncChange(args.id,action,{createActivity:false,preserveSources:true});return get(args.id);});}
   function readingNoteSave(input,{allOrigins=false}={}){
     const value=validateReadingNote(input);requireText(input.requestId,80);if(!input.requestId)throw Error('缺少请求编号');
     const operationId='reading-note:'+input.requestId,fingerprint=createHash('sha256').update(JSON.stringify({id:input.id??null,revision:input.revision??null,...value})).digest('hex');
@@ -518,7 +530,14 @@ export function createStore(path,{recover=true}={}) {
     return {personalOriginalCharacters:originals.reduce((n,r)=>n+r.characters,0),observedEdits,start:range.start,end:range.end,records:originals,daily};
   }
 
+  // total_changes covers this connection; data_version covers other writers.
+  const searchChangeStamp=db.prepare("SELECT total_changes() AS local, data_version AS external FROM pragma_data_version");
   const api={
+    searchChangeStamp:()=>{
+      const {local,external}=searchChangeStamp.get();
+      return `${local}:${external}`;
+    },
+    highlights:createHighlights(db,get),
     topicSync:createTopicSync(db),
     ...createTopicStore({db,get,libraryId:()=>syncMeta('sync_library_id')}),
     ...createRelationsStore({db,get,libraryId:()=>syncMeta('sync_library_id'),recordThemes:id=>api.recordThemes({id})}),
@@ -647,5 +666,7 @@ export function createStore(path,{recover=true}={}) {
     exportBackup,restoreBackup,
     close:()=>{api.exploration.discovery.close();db.close();},
     mobileSync:options=>createMobileSyncStore({db,get,save,syncMeta,syncRecord,hash,appendSyncChange,bumpSyncRevision,consolidateJournals,journalForDay:api.journalForDay,ownerId:options?.ownerId??'owner'})
-  };api.exploration=createExplorationStore(db,api);api.assist=createAssistStore(db,api);Object.assign(api,externalStore(db,api));consolidateJournals();return api;
+  };
+  Object.assign(api,weeklyTopics({db,api,save:input=>save(input,{inTransaction:true}),mutation:receiptedMutation}));
+  api.exploration=createExplorationStore(db,api);api.assist=createAssistStore(db,api);Object.assign(api,externalStore(db,api));consolidateJournals();return api;
 }

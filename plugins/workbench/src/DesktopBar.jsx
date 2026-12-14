@@ -1,7 +1,11 @@
-import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
 
+import {BackgroundActivity} from './BackgroundActivity.jsx';
 import {GlobalSearch} from './GlobalSearch.jsx';
 
+// The host already collapses narrow windows. Apply the wide-window default
+// once per frame, so reopening the menu survives panel changes and remounts.
+const initializedFrames=new WeakSet();
 const photoKey='shiwen.desktop.wallpaper';
 const shadeKey='shiwen.desktop.wallpaper-shade';
 function saved(key){
@@ -25,7 +29,25 @@ export function DesktopBar({locale,layout,rpc}){
   const [photo,setPhoto]=useState(()=>saved(photoKey));
   const [shade,setShade]=useState(()=>Math.max(0,Math.min(80,Number(saved(shadeKey)??18)||0)));
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const picker=useRef(null),appearance=useRef(null);
+  const bar=useRef(null),picker=useRef(null),appearance=useRef(null);
+  useLayoutEffect(()=>{
+    const frame=bar.current?.closest('[data-shell-bottom]')?.parentElement;
+    if(!frame||initializedFrames.has(frame))return;
+    if(frame.clientWidth>=1024&&frame.hasAttribute('data-sidebar-collapsed')){
+      initializedFrames.add(frame);
+      return;
+    }
+    function initialize(){
+      if(frame.clientWidth<1024||frame.hasAttribute('data-sidebar-collapsed'))return;
+      initializedFrames.add(frame);
+      observer.disconnect();
+      layout.toggleSidebar();
+    }
+    const observer=new MutationObserver(initialize);
+    observer.observe(frame,{attributes:true,attributeFilter:['data-sidebar-collapsed']});
+    initialize();
+    return ()=>observer.disconnect();
+  },[layout]);
   useEffect(()=>{
     const style=document.documentElement.style;
     if(photo?.startsWith('data:image/webp;base64,'))style.setProperty('--sw-wallpaper','url("'+photo+'")');
@@ -39,7 +61,8 @@ export function DesktopBar({locale,layout,rpc}){
     catch{setError(t('图片未保存，请尝试较小的 JPG、PNG 或 WebP 图片。','Could not save this image. Try a smaller JPG, PNG or WebP.'));}
     finally{setBusy(false);}
   }
-  return <div className="sw-desktop-bar">
+  return <div ref={bar} className="sw-desktop-bar">
+    <BackgroundActivity rpc={rpc} t={t}/>
     <GlobalSearch rpc={rpc} t={t} layout={layout} inTopBar/>
     <button className="sw-bar-appearance" aria-controls="sw-desktop-appearance" onClick={()=>appearance.current.togglePopover()}>{t('背景','Background')}</button>
     <div ref={appearance} popover="auto" id="sw-desktop-appearance" className="sw-appearance">

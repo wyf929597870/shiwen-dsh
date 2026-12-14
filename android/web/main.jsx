@@ -1,3 +1,4 @@
+import {DocumentInfo,DocumentInfoButton} from '../../plugins/workbench/src/DocumentInfo.jsx';
 import {MessageDialog} from './MessageDialog.jsx';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -26,6 +27,7 @@ import {MobileCanvas,WorkspaceSearch,WorkspaceSource,WorkspaceThemes} from './Mo
 import './workspace.css';
 import '../../plugins/workbench/src/theme-passages.css';
 import './night.css';
+import '../../plugins/workbench/src/document-info.css';
 import './phone-reading.css';
 import {PhoneGestures,topDialog} from './PhoneGestures.jsx';
 const workspaceSections=[['notes','记录','Records'],['reading','读书','Reading'],['collections','收藏','Collections'],['write','创作','Writing'],['themes','主题','Topics'],['review','回顾','Review']];
@@ -102,6 +104,7 @@ function App() {
     document.addEventListener('keydown', handleKey);
     return () => { document.removeEventListener('keydown', handleKey); previous?.focus?.(); };
   }, [libraryOpen]);
+  const infoDrawer=useRef(null);
   const [reading, setReading] = useState(null), [message, setMessage] = useState('');
   const [uncertain, setUncertain] = useState(false), [saving, setSaving] = useState(false), [saved, setSaved] = useState(null), [editor, setEditor] = useState(false);
   const [journalNotice,setJournalNotice]=useState(false);
@@ -248,7 +251,7 @@ function App() {
   const inWorkspace=workspaceSections.some(([id])=>id===tab);
   const workspace={connectionState,serverId:selectedLibrary?.serverId??selectedLibrary?.identity?.serverId,epoch:selectedLibrary?.epoch??selectedLibrary?.identity?.epoch,rpc:workspaceRpc,libraryId,role,online:role!=='standalone'&&connectionState==='online',
     source:(id,match)=>setSource({id,match}),explore:setCanvas,
-    onArticle:async id=>{if(await switchTab('write')){setSource(null);setCanvas(null);setOpenArticle(id);}}};
+    onArticle:async (id,edit=false)=>{if(await switchTab('write')){setSource(null);setCanvas(null);setOpenArticle(edit?{id,edit}:id);}}};
   return <div className="app">
     <PhoneGestures/>
     <header className="shell-header"><div className="brand"><img src="./shiwen-mark.png" alt=""/><strong>{tab==='chat'?t('皮皮','Pipi'):({home:t('首页','Home'),notes:t('记录','Records'),collections:t('收藏','Collections'),global:t('全局搜索','Global search'),themes:t('主题','Topics'),reading:t('读书笔记','Reading notes'),write:t('创作','Writing'),review:t('回顾','Review'),sync:t('同步','Sync'),services:t('服务','Server'),model:t('模型','Model'),settings:t('设置','Settings')}[tab])}</strong><small className="app-version">{appVersion}</small></div><button className="library-trigger" type="button" aria-haspopup="dialog" aria-expanded={libraryOpen} onClick={()=>setLibraryOpen(true)} disabled={!ready||agentSending||saving||pageState.busy||childDepth}><span className="library-trigger-content"><span className="library-trigger-name">{selectedLibrary?.name||t('选择资料库','Choose library')}</span>{ready&&<span className={`library-connection is-${connectionTone}`} role="status"><i aria-hidden="true"/>{connectionLabel}</span>}</span><span className="library-trigger-chevron" aria-hidden="true">⌄</span></button></header>
@@ -256,7 +259,7 @@ function App() {
     {!isNative && <p className="notice">{t('浏览器布局预览 · 保存需要 Android 原生资料库','Browser layout preview · saving requires the native Android library')}</p>}
     <main className={tab === 'chat' && !reading && !editor ? 'chat-main' : ['notes','collections','write'].includes(tab)?'record-main':undefined}>
       {inWorkspace&&!childDepth&&!reading&&<div className="mw-sections" role="group" aria-label={t('资料分类','Library sections')}>{workspaceSections.map(([id,label,en])=><button key={id} aria-pressed={tab===id} onClick={()=>switchTab(id)}>{t(label,en)}</button>)}</div>}
-      {reading ? <article className="reading"><button className="text" onClick={() => setReading(null)}>‹ {t('返回','Back')}</button><h1>{reading.title}</h1><p className="secondary">{originLabel(reading.origin)} · {reading.contentDay||reading.createdAt?.slice(0, 10)||t('日期待确认','Date unconfirmed')}</p><MarkdownView markdown={reading.markdown} libraryId={libraryId} recordId={reading.id} attachmentDescriptors={reading.attachmentDescriptors}/></article> : tab === 'chat' ? <>
+      {reading ? <article className="reading"><button className="text" onClick={() => setReading(null)}>‹ {t('返回','Back')}</button><DocumentInfoButton drawer={infoDrawer} t={t}/><h1>{reading.title}</h1><DocumentInfo key={reading.id} drawer={infoDrawer} t={t} title={reading.title}><p className="secondary">{originLabel(reading.origin)} · {reading.contentDay||reading.createdAt?.slice(0, 10)||t('日期待确认','Date unconfirmed')}</p></DocumentInfo><MarkdownView markdown={reading.markdown} libraryId={libraryId} recordId={reading.id} attachmentDescriptors={reading.attachmentDescriptors}/></article> : tab === 'chat' ? <>
         {editor ? <><button className="text" onClick={() => setEditor(false)}>‹ {t('返回助手','Back to assistant')}</button><h1>{t('直接记录','Quick note')}</h1><p className="secondary">{t('保存到手机资料库，无需模型或电脑服务。','Save to the phone library without a model or desktop service.')}</p></> : <ChatPanel key={libraryId} libraryId={libraryId} ready={ready} config={modelConfig} onRead={read} onSending={setAgentSending} onOpenSettings={() => switchTab('settings')} onOpenModel={() => switchTab('model')} onDirect={async (text, options = {}) => {
           if(options.submit && (saving || uncertain || draftRef.current.markdown || draftRef.current.title)){setMessage(t('已有一条未完成的记录，请先处理。会话原文不会丢失。','There is already an unfinished note. Handle it first; the conversation text is preserved.'));setEditor(true);return;}
           if (text && (text !== draftRef.current.markdown || (options.origin && options.origin !== (draftRef.current.origin||'personal')))) {

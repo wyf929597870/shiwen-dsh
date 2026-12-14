@@ -74,13 +74,15 @@ export function createSearchIndex({library,directory,embed,countTokens,modelVers
   const pending=new Map(), vectorCache=new Map(), indexAbort=new AbortController();let vectorCacheBytes=0;
   const removeCached=id=>{const entry=vectorCache.get(id);if(entry){vectorCacheBytes-=entry.bytes;vectorCache.delete(id);}};
   const list=()=>(library.searchSnapshot?library.searchSnapshot():library.snapshot().records).filter(allowed);
-  function reconcile(){
+  let lastScanStamp;
+  function reconcile(stamp=library.searchChangeStamp?.()){
     if(closed)return [];
     const rows=list(), present=new Set(rows.map(x=>x.id));
     const indexed=new Map(db.prepare('SELECT id,hash FROM records').all().map(row=>[row.id,row.hash]));
     for(const id of indexed.keys())if(!present.has(id)){db.transaction(()=>{db.prepare('DELETE FROM chunks WHERE record_id=?').run(id);db.prepare('DELETE FROM records WHERE id=?').run(id);})();pending.delete(id);removeCached(id);}
     for(const row of rows){const h=digest(row);if(indexed.get(row.id)!==h)pending.set(row.id,h);else pending.delete(row.id);}
     total=rows.length;completed=rows.length-pending.size;
+    lastScanStamp=stamp;
     if(started&&pending.size&&!running&&!error)void drain();
     return rows;
   }
@@ -103,7 +105,14 @@ export function createSearchIndex({library,directory,embed,countTokens,modelVers
     }catch(e){error=e;}finally{running=false;if(closed&&closeResolve){try{db.close();closeResolve();}catch(e){closeReject(e);}}}
   }
   reconcile();
-  const timer=setInterval(()=>{try{reconcile();}catch(e){error=e;}},2000);timer.unref();
+  const timer=setInterval(()=>{
+    if(!started)return;
+    try{
+      const stamp=library.searchChangeStamp?.();
+      if(stamp===undefined||stamp!==lastScanStamp)reconcile(stamp);
+    }catch(e){error=e;}
+  },10_000);
+  timer.unref();
   async function search(request){
     const {query='',mode='exact',scope='materials',filters={},offset=0,limit=20}=request, rows=reconcile().filter(row=>matches(row,scope,filters));
     const term=query.trim().toLocaleLowerCase();if(!term)return {items:[],total:0,nextOffset:null};

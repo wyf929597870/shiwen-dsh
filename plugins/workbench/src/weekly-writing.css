@@ -1,0 +1,12 @@
+.sw-week {display:grid;gap:.5rem;padding:1rem;margin:0 0 .85rem;border:1px solid var(--dsw-alias-border-l2,#8885);border-radius:10px;min-width:0;text-align:start}
+.sw-week header,.sw-week header div,.sw-week-input {display:flex;align-items:center;gap:.5rem}
+.sw-week header {justify-content:space-between}
+.sw-week h2,.sw-week p {margin:0;overflow-wrap:anywhere}
+.sw-week time,.sw-week small {font-size:.8em;opacity:.78}
+.sw-week button {width:auto;justify-self:start}
+.sw-week-input input,.sw-week-input textarea {flex:1;min-width:0;padding:.55rem .7rem;color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l2,#8886);border-radius:6px;font:inherit}
+.sw-week-input button {flex:none}
+.sw-week-review {display:grid;gap:.65rem;max-height:45vh;overflow:auto}
+.sw-week-review label {display:flex;align-items:baseline;gap:.6rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.sw-week-review label input {width:auto;flex:none}
+.sw-week-review small {display:block}

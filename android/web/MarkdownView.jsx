@@ -1,4 +1,5 @@
 import React, {useEffect, useRef} from 'react';
+import {followRecordLink} from '../../plugins/workbench/src/record-links.mjs';
 import {renderMarkdownHtml} from './markdown-renderer.mjs';
 import {call, isNative} from '../bridge/library.mjs';
 import {useI18n} from './i18n.js';
@@ -6,10 +7,10 @@ import {useI18n} from './i18n.js';
 const EMPTY_LIST = Object.freeze([]);
 const MAX_PAGE_IMAGE_BYTES = 16 * 1024 * 1024;
 
-export function MarkdownView({markdown = '', displayedTitle, libraryId, recordId, branchId, attachmentDescriptors = EMPTY_LIST, branchAttachments = EMPTY_LIST}) {
+export function MarkdownView({markdown = '', displayedTitle, libraryId, recordId, branchId, importInfo, onOpenRecord, attachmentDescriptors = EMPTY_LIST, branchAttachments = EMPTY_LIST}) {
   const root = useRef(null);
   const {language,t} = useI18n();
-  const rendered = renderMarkdownHtml(markdown,language);
+  const rendered = renderMarkdownHtml(markdown,language,{recordLinks:Boolean(onOpenRecord),importInfo});
   const descriptorKey = JSON.stringify([attachmentDescriptors,branchAttachments]);
   useEffect(() => {
     const container = root.current;
@@ -131,5 +132,5 @@ export function MarkdownView({markdown = '', displayedTitle, libraryId, recordId
   }, [rendered,displayedTitle, markdown, libraryId, recordId, branchId, descriptorKey, language]);
   // The effect owns this subtree: React must not reapply the original HTML
   // and resurrect loading placeholders after native images are inserted.
-  return <div ref={root} className="markdown-view"/>;
+  return <div ref={root} className="markdown-view" onClick={event=>followRecordLink(event,onOpenRecord)}/>;
 }

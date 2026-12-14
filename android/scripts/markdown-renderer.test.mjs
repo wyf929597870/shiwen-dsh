@@ -48,3 +48,11 @@ test('marks only bounded attachment references for native loading', () => {
   assert.match(html, /data-image-url="https:\/\/example\.org\/photo\.png"/);
   assert.doesNotMatch(html, /<img\b/);
 });
+
+test('renders record links and resolved wiki imports without redirecting external links or code',()=>{
+  const info={path:'notes/current.md',links:[{target:'原文|别名',record:'old-id'},{path:'articles/example.md',record:'synced-id'}]};
+  const html=renderMarkdownHtml('[[原文|别名]] [同步原文](../articles/example.md) [记录](record:new-id) [文章](shiwen://record/article-id) [网页](https://example.org/) `[[原文|别名]]`', 'zh-CN', {recordLinks:true,importInfo:info});
+  for(const id of ['old-id','synced-id','new-id','article-id'])assert.match(html,new RegExp('data-record-id="'+id+'"'));
+  assert.match(html,/<code>\[\[原文\|别名\]\]<\/code>/);
+  assert.match(html,/href="https:\/\/example.org\/" target="_blank"/);
+});

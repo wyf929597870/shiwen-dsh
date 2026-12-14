@@ -6,11 +6,18 @@ let records=[...initial],appearance={theme:'light',language:'zh-CN'},draft=null,
 const scenario=new URLSearchParams(location.search).get('scenario')||'normal';
 let conversations=[{id:'preview-chat',title:'新会话',updatedAt:'2026-11-01T08:00:00Z'}];
 const recData=new Map();
+const highlights=new Map();
 const phoneModels=['Flash','Pro'].map((model,i)=>({name:'Preview',model,revision:'preview-'+i,baseUrl:'https://example.invalid/v1/',configured:true}));
 export async function bootstrap(){return {...library};}
 export async function call(method,args={}){
   if(scenario==='error'&&['recordList','review'].includes(method))throw Error('模拟读取失败');
   switch(method){
+    case 'collectionHighlights':{
+      const {recordId,row}=args.args;
+      if(args.method==='highlightList')return {result:[...highlights.values()].filter(h=>h.recordId===recordId&&!h.deleted)};
+      highlights.set(row.id,row);return {result:row};
+    }
+    case 'legacyAnnotationDrafts':return {recordIds:[]};
     case 'explorationCall':return {result:previewExploration(args.method,args.args??{})};
     case 'libraryList':return {items:[library],activeId:library.libraryId};
     case 'recordDraftRead':return {draft,nextGeneration:0};

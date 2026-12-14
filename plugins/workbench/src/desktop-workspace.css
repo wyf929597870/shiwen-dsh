@@ -23,7 +23,7 @@
     letter-spacing: -.02em;
     line-height: 1.35;
   }
-  .sw-library-view .sw-detail > h2, .sw-library-view.sw-writing-mode .sw-editor-title input,
+  .sw-library-view .sw-record-title-row > h2, .sw-library-view.sw-writing-mode .sw-editor-title input,
   .sw-record-workspace.sw-editing .sw-editor-title input, .sw-canvas-reader article > h2 {
     font-size: var(--sw-title-size);
     line-height: 1.35;
@@ -51,7 +51,7 @@
   }
 
   /* Apply toolbar geometry only to actions. List rows, menu items and card bodies keep their own hit areas. */
-  .sw-library-view .sw-head-actions > button, .sw-library-view .sw-detail-head > div > button,
+  .sw-library-view .sw-head-actions > button, .sw-library-view .sw-detail-head > div > button, .sw-library-view .sw-detail-head .sw-highlight-entry,
   .sw-view .sw-head > button, .sw-theme-actions > button, .sw-theme-member > button,
   :is(.sw-view, .rn-page) .sw-theme-add > button,
   .sw-search-options button, .sw-review .sw-period button, .sw-review-tabs button,
@@ -195,5 +195,3 @@
 .sw-article-references ul { list-style:none; padding:0; margin:0; }
 .sw-article-references li { overflow-wrap:anywhere; }
 .sw-view .sw-article-references button { text-align:start; padding:5px 0; text-decoration:underline; text-underline-offset:3px; }
-.sw-article-tools { margin-top:24px; border-top:1px solid var(--dsw-alias-border-l2); padding-block:12px; }
-.sw-article-tools > summary { cursor:pointer; font-size:13px; color:var(--dsw-alias-label-secondary); }

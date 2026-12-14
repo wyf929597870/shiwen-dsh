@@ -153,6 +153,59 @@ class LibraryRecoveryHostTest {
         } finally { recovery.close();sync.closeForTest();manager.closeForTest();nodes.clearForTest() }
     }
 
+    @Test fun mergeIndependentLibrariesWithSharedJournalAndAttachment() {
+        val args = InstrumentationRegistry.getArguments()
+        val host = args.getString("syntheticMergeHost")
+        assumeTrue(!host.isNullOrBlank())
+        require(java.net.URI(host!!).host == "127.0.0.1")
+        val name = UUID.randomUUID().toString()
+        val context = IsolatedStorageContext(ApplicationProvider.getApplicationContext(),name)
+        val manager = LibraryManager(context,"merge-registry-$name","merge-legacy-$name")
+        val nodes = NodeSettingsStore(context,"merge-node-$name")
+        val sync = LibrarySyncCoordinator(context,manager,nodes)
+        val recovery = LibraryRecoveryCoordinator(context,manager,nodes,sync)
+        try {
+            val source = manager.create("Phone merge fixture")
+            fun entry(kind:String,body:String,time:String) = obj("kind" to kind,"body" to body,
+                "requestId" to UUID.randomUUID().toString(),"time" to "2026-11-30T${time}:00+08:00")
+            io.github.wyf929597870.shiwen.widget.saveQuickNote(source,entry("journal","phone entry","09:45"))
+            val raw = "offline original".toByteArray()
+            val file = source.importMarkdown(UUID.randomUUID().toString(),"Phone original",raw.decodeToString(),
+                obj("kind" to "reference","origin" to "external","processing" to "original"),"original.md",raw,"import")
+            val attachment = JSONArray(file.attachmentDescriptorsJson).getJSONObject(0).getString("id")
+            val node = nodes.save(null,"Desktop merge fixture",host,true)
+            val id = node.getString("id"); val rev = node.getString("configRevision")
+            NodeConnection(nodes).refresh(id,args.getString("syntheticPassword"))
+            val preview = recovery.inspect(source.libraryId,id,rev)
+            assertTrue("Merge not offered: "+preview.optJSONArray("allowedModes"),preview.getJSONArray("allowedModes").strings().contains("merge"))
+            val target = preview.getJSONObject("target")
+            assertEquals(listOf("2026-11-30"),target.getJSONArray("journalOverlaps").strings())
+            val task = recovery.start(source.libraryId,id,rev,"merge",target)
+            val deadline = System.nanoTime()+150_000_000_000L
+            var progress:JSONObject
+            do {
+                progress = recovery.progress(source.libraryId,id,rev,task.getString("taskId"))
+                if(progress.optString("state")=="completed")break
+                assertFalse(safeProgress(progress).toString(),progress.optString("state") in setOf("failed","cancelled","needs-review"))
+                Thread.sleep(250)
+            } while(System.nanoTime()<deadline)
+            assertEquals(safeProgress(progress).toString(),"completed",progress.optString("state"))
+            val dest = manager.active()
+            assertEquals(target.getString("libraryId"),dest.libraryId)
+            assertEquals(dest.libraryId,source.dao.meta("merged-into-library"))
+            assertEquals("complete",manager.row(dest.libraryId).integrity)
+            val journal=checkNotNull(dest.dao.journalForDay("2026-11-30"))
+            assertTrue(journal.markdown.startsWith("desktop entry"))
+            assertEquals(1,Regex("09:45 phone entry").findAll(journal.markdown).count())
+            assertArrayEquals(raw,dest.attachmentBytes(attachment))
+            assertTrue(runCatching { io.github.wyf929597870.shiwen.widget.saveQuickNote(source,entry("idea","archived","10:00")) }.isFailure)
+            val next=entry("freewrite","after merge","10:01")
+            io.github.wyf929597870.shiwen.widget.saveQuickNote(dest,next)
+            awaitSync(sync,dest.libraryId,sync.syncNow(dest.libraryId,"manual").getString("operationId"))
+            assertEquals("after merge",remoteRecord(nodes,id,rev,dest.libraryId,target.getString("epoch"),dest.deviceId,next.getString("requestId")).getString("markdown"))
+        } finally { recovery.close();sync.closeForTest();manager.closeForTest();nodes.clearForTest();context.cleanup() }
+    }
+
     private fun awaitSync(sync: LibrarySyncCoordinator, libraryId: String, operationId: String): JSONObject {
         val deadline = System.nanoTime() + 90_000_000_000L
         var progress = JSONObject()

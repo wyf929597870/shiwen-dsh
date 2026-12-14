@@ -1,3 +1,6 @@
+import {CollectionHighlights} from '../../plugins/workbench/src/CollectionHighlights.jsx';
+import '../../plugins/workbench/src/collection-highlights.css';
+import {DocumentInfo,DocumentInfoButton} from '../../plugins/workbench/src/DocumentInfo.jsx';
 import {MoreRows,usePullRefresh} from '../../plugins/workbench/src/ListInteractions.jsx';
 import {MobileExplorationEntry} from './MobileRecommendations.jsx';
 import {PhoneIcon} from './PhoneIcon.jsx';
@@ -8,7 +11,7 @@ import {call} from '../bridge/library.mjs';
 import {sectionKinds} from '../../plugins/library/legacy/record-sections.mjs';
 import {ArticleReferences} from '../../plugins/workbench/src/ArticleReferences.jsx';
 import {useReferenceTitles} from './use-reference-titles.mjs';
-import {MaterialActions} from './MobileWorkspace.jsx';
+import {MaterialActions,MobileAnsweredQuestions} from './MobileWorkspace.jsx';
 import {MarkdownView} from './MarkdownView.jsx';
 import {attachmentImageIds} from './markdown-renderer.mjs';
 import {checkArticle} from '../../plugins/workbench/src/preflight.mjs';
@@ -28,6 +31,7 @@ const kindName = (value,t) => t(({journal:'日记',freewrite:'自由书写',read
 const originName = (value,t) => t(({personal:'自己书写',external:'外部资料',ai:'AI 内容',translation:'译文',unknown:'来源待确认'})[value] || '来源待确认');
 const dateText = (value,t) => value ? String(value).slice(0,10) : t('日期待确认');
 const byteText=value=>{const bytes=Number(value||0);return bytes<1024?`${bytes} B`:bytes<1024**2?`${(bytes/1024).toFixed(1)} KB`:`${(bytes/1024**2).toFixed(1)} MB`;};
+const highlightRpc = async (method,args) => (await call('collectionHighlights',{libraryId:args.expectedLibraryId,method,args})).result;
 const newId = () => crypto.randomUUID();
 const localDay=()=>{const date=new Date();return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;};
 const newMaterial = () => ({title:'',markdown:'',kind:'journal',origin:'personal',processing:'original',contentDay:localDay(),dateBasis:'用户在手机记录',url:'',annotation:'',stage:'draft',sourceIds:[],sources:[],attachmentDescriptors:[],stagedAttachments:[]});
@@ -51,7 +55,8 @@ export function RecordPanel({libraryId, libraries=[], workspace, arrivalId, onAr
   const collection=mode==='collections', grouped=collection||mode==='records';
   const visibleKinds=grouped?sectionKinds[collection?'collections':'library']:kinds;
   const initialKind=articles?'article':collection?'reference':'journal';
-  const bodyRef=useRef(null);
+  const [highlightSlot,setHighlightSlot]=useState(null);
+  const bodyRef=useRef(null),infoDrawer=useRef(null);
   const slot=articles?'articles':collection?'collections':'materials',draftKey=`${libraryId}:${slot}`;
   const [rows,setRows] = useState([]), [cursor,setCursor] = useState(null), [more,setMore] = useState(false), [total,setTotal] = useState(null);
   const cursorRef=useRef(null), listRead=useRef(0), appending=useRef(false);
@@ -235,18 +240,18 @@ export function RecordPanel({libraryId, libraries=[], workspace, arrivalId, onAr
     if(cleared&&stagedIds.length)call('attachmentStageDelete',{libraryId,ids:stagedIds}).catch(()=>{});
     requestRef.current=null;pendingMutationRef.current=null;pendingActionRef.current=null;setSaveRequest(null);setPendingMutation(null);setPendingAction(null);setUncertain(false);setPendingDurable(false);formRef.current=null;setForm(null);
   };
-  const read=async id=>{
+  const read=async (id,edit=false)=>{
     if((dirty||uncertain||pendingAction)&&!window.confirm(t('切换记录会丢弃或中断当前编辑。未确认的写入需留在本页核对。确定继续吗？','Switching records may discard or interrupt the current edit. Unconfirmed writes must be checked here. Continue?')))return;
     if(uncertain||pendingAction){setError(t('请先核对当前未确认的写入，再切换记录。','Check the unconfirmed write before switching records.'));return;}
     setError('');setHint('');setLoading(true);
-    try{if(dirty||requestRef.current)await clearDraft();const record=await call('recordRead',{libraryId,id});selectedRef.current=record;formRef.current={...record};creatingRef.current=false;editingRef.current=false;setSelected(record);setForm({...record});setEditing(false);setCreating(false);setDetailOpen(true);setShowVersions(false);}
+    try{if(dirty||requestRef.current)await clearDraft();const record=await call('recordRead',{libraryId,id});selectedRef.current=record;formRef.current={...record};creatingRef.current=false;editingRef.current=false;setSelected(record);setForm({...record});setEditing(false);setCreating(false);setDetailOpen(true);setShowVersions(false);if(edit&&record.kind==='article')startEdit(record);}
     catch(e){setError(String(e.message||e));}finally{setLoading(false);}
   };
   useEffect(()=>{
     if(!arrivalId||!draftReady)return;
     onArrived?.();
-    if(requestRef.current){setHint(t('大纲已保存到创作。处理当前草稿后可在列表中打开。','Outline saved in Writing. Finish the current draft to open it.'));return;}
-    void read(arrivalId);
+    if(requestRef.current){setHint(t('文章已保存到创作。处理当前草稿后可在列表中打开。','Article saved in Writing. Finish the current draft to open it.'));return;}
+    void read(arrivalId.id??arrivalId,arrivalId.edit===true);
   },[arrivalId,draftReady]);
   const startNew=async()=>{
     if((dirty||uncertain||pendingAction)&&!window.confirm(t('开始新内容会放弃当前编辑。确定继续吗？','Starting a new item will discard the current edit. Continue?')))return;
@@ -400,24 +405,26 @@ export function RecordPanel({libraryId, libraries=[], workspace, arrivalId, onAr
           {form.kind!=='reading_note'&&!isReadingNoteMetadata(form.annotation)&&<label>{t('备注')}<textarea value={form.annotation||''} maxLength={10000} disabled={busy||uncertain} onChange={e=>setField('annotation',e.target.value)}/></label>}
           </details>
         </> : selected ? <>
-          <div className="record-detail-head" role="toolbar" aria-label={t('记录操作','Record actions')}><div><button className="chip" disabled={busy||annotationState.busy} onClick={leaveDetail}>‹ {t('返回列表','Back to list')}</button></div><div>{pendingAction?.type==='delete'?<button className="chip danger" disabled={busy} onClick={remove}>{t('再次核对删除')}</button>:pendingAction?.type==='restore'?<button className="chip" disabled={busy} onClick={restore}>{t('再次核对恢复')}</button>:selected.deleted?<button className="chip" disabled={busy} onClick={restore}>{t('恢复')}</button>:<><button className="chip" disabled={busy||annotationState.dirty||annotationState.busy} onClick={()=>startEdit(selected)}>{t('编辑')}</button></>}</div></div>
+          <div className="record-detail-head" role="toolbar" aria-label={t('记录操作','Record actions')}><div><button className="chip" disabled={busy||annotationState.busy} onClick={leaveDetail}>‹ {t('返回列表','Back to list')}</button></div><div><span className="sw-highlight-slot" ref={setHighlightSlot}/><DocumentInfoButton drawer={infoDrawer} t={t}/>{pendingAction?.type==='delete'?<button className="chip danger" disabled={busy} onClick={remove}>{t('再次核对删除')}</button>:pendingAction?.type==='restore'?<button className="chip" disabled={busy} onClick={restore}>{t('再次核对恢复')}</button>:selected.deleted?<button className="chip" disabled={busy} onClick={restore}>{t('恢复')}</button>:<><button className="chip" disabled={busy||annotationState.dirty||annotationState.busy} onClick={()=>startEdit(selected)}>{t('编辑')}</button></>}</div></div>
           <h2>{selected.title||t('未命名')}</h2>
+          {workspace&&!selected.deleted&&selected.kind==='freewrite'&&<MobileAnsweredQuestions workspace={workspace} recordId={selected.id}/>}
           {selected.deleted&&<p className="conflict-callout">{t('此记录在回收站中，恢复后会回到当前资料库。')}</p>}
           {(selected.kind==='reading_note'||isReadingNoteMetadata(selected.annotation))&&<ReadingNoteSources annotation={selected.annotation} t={t}/>}
-          <div ref={bodyRef}>{legacyAnnotationDraft?<AnnotationPanel key={`${libraryId}:${selected.id}`} libraryId={libraryId} original={selected} attachments={attachments} t={t} onStateChange={setAnnotationState}/>:<MarkdownView displayedTitle={selected.title} markdown={selected.markdown} libraryId={libraryId} recordId={selected.id} attachmentDescriptors={attachments}/>}</div>
-          <ArticleReferences ids={selected.sourceIds} {...references} t={t} onOpen={row=>workspace?workspace.source(row.id):read(row.id)}/>
+          {sectionKinds.collections.includes(selected.kind)&&!selected.deleted&&!legacyAnnotationDraft&&<CollectionHighlights toolbarSlot={highlightSlot} key={libraryId+':'+selected.id} recordId={selected.id} libraryId={libraryId} bodyRef={bodyRef} rpc={highlightRpc} newId={newId} t={t}/>}
+          <div ref={bodyRef}>{legacyAnnotationDraft?<AnnotationPanel key={`${libraryId}:${selected.id}`} libraryId={libraryId} original={selected} attachments={attachments} onOpenRecord={workspace?.source} t={t} onStateChange={setAnnotationState}/>:<MarkdownView importInfo={selected.importInfo} onOpenRecord={workspace?.source} displayedTitle={selected.title} markdown={selected.markdown} libraryId={libraryId} recordId={selected.id} attachmentDescriptors={attachments}/>}</div>
+
           {workspace&&!selected.deleted&&<>
             <MobileExplorationEntry workspace={workspace} record={selected}/>
             {selected.kind!=='reading_note'&&<MaterialActions record={selected} workspace={workspace} bodyRef={bodyRef}/>}
           </>}
-          <details key={selected.id} className="sw-article-tools">
-          <summary>{readingArticle?t('文章工具','Article tools'):t('记录信息与来源','Record details and sources')}</summary>
+          <DocumentInfo record={selected} key={selected.id} drawer={infoDrawer} t={t} title={selected.title}>
+          <ArticleReferences ids={selected.sourceIds} {...references} t={t} onOpen={row=>{infoDrawer.current.close();if(workspace)workspace.source(row.id);else read(row.id);}}/>
           <div className="record-facts">{readingArticle?<span className="state-pill">{t(({idea:'想法',draft:'草稿',revision:'修改中',final:'已定稿'})[selected.stage]||'草稿')}</span>:<><span className="state-pill">{kindName(selected.kind,t)}</span><span className="state-pill">{originName(selected.origin,t)}</span></>}</div>
           {readingInfo}
           {selected.sources?.length>0&&<details className="source-picker"><summary>{t('正文来源')} · {selected.sources.length}</summary>{selected.sources.map((segment,index)=><div className="source-segment" key={`${index}-${segment.sourceRef||''}`}><strong>{originName(segment.origin,t)}</strong>{!readingArticle&&segment.sourceRef&&<span>{segment.sourceRef}</span>}<p>{segment.text?.length>220?`${segment.text.slice(0,220)}…`:segment.text}</p></div>)}</details>}
           {attachments.length>0&&<details className="source-picker"><summary>{t('原件与附件')} · {attachments.length}</summary>{attachments.map(file=><div className="attachment-row" key={file.id}><div><strong>{file.name}</strong><span>{byteText(file.byteLength)} · {file.available===false?t('尚未下载'):t('已保存在资料库')}</span></div><div className="node-actions">{file.available!==false&&<><button className="chip" disabled={busy} onClick={()=>openAttachment(file)}>{t('打开','Open')}</button></>}</div></div>)}</details>}
 
-          </details>
+          </DocumentInfo>
         </> : <div className="record-empty"><span>◇</span><p>{t('选择一条记录查看正文和来源。')}</p></div>}
       </div>
     </div>

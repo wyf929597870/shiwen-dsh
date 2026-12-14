@@ -1,0 +1,21 @@
+<resources>
+    <style name="QuickNoteDialog" parent="@android:style/Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorAccent">@color/note_primary</item>
+        <item name="android:backgroundDimAmount">0.32</item>
+        <item name="android:windowMinWidthMinor">90%</item>
+        <item name="android:windowMinWidthMajor">60%</item>
+    </style>
+    <style name="QuickNoteSegment" parent="@android:style/Widget.Material.CompoundButton.RadioButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:button">@null</item>
+        <item name="android:background">@drawable/quick_note_segment</item>
+        <item name="android:gravity">center</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:textColor">@color/note_ink</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+</resources>

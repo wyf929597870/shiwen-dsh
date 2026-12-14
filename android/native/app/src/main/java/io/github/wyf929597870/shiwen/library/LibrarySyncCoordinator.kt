@@ -88,7 +88,7 @@ internal class LibrarySyncCoordinator(context: Context, private val manager: Lib
         val repo = manager.openLibrary(libraryId)
         val row = repo.registryItem()
         val pendingOperations = repo.dao.pendingOutbox(100_000)
-        val pending = pendingOperations.size + if (row.role=="standalone") 0 else repo.dao.pendingTopics()
+        val pending = pendingOperations.size + if (row.role=="standalone") 0 else repo.dao.pendingTopics() + repo.dao.pendingHighlights()
         val rejectedOperations = repo.dao.allOutbox().filter { isActionableRejection(it.state, it.lastError) }
         val conflicts = repo.dao.conflicts(100_000, 0).size
         val progress = repo.dao.meta("syncProgress")?.let(::JSONObject)
@@ -223,7 +223,7 @@ internal class LibrarySyncCoordinator(context: Context, private val manager: Lib
         snapshotCoverage?.let { markSnapshotCoveredOutbox(repo, it) }
         val exploration=ExplorationSync(repo){action,params->rpc(nodeId,configRevision,action,params)}
         if(exploration.connect())runCatching { exploration.sync(force=true) }.onFailure { explorationFailure(repo,it) }
-        syncTopics(repo,nodeId,configRevision,epoch,identity)
+        syncReadingData(repo,nodeId,configRevision,epoch,identity,true)
         manager.update(manager.row(repo.libraryId).copy(lastSyncedAt = Instant.now().toString()))
         putProgress(repo, operationId, "completed", "finalize", completed, total, null)
     }
@@ -313,19 +313,21 @@ internal class LibrarySyncCoordinator(context: Context, private val manager: Lib
         repo.dao.pendingOutbox(100_000).firstOrNull { it.state == "blocked-dependency" }?.let {
             error(if (it.baseVersionId.isNullOrBlank()) "SYNC_PARENT_VERSION_MISSING" else "SYNC_PARENT_NOT_CONFIRMED")
         }
-        syncTopics(repo,nodeId,configRevision,epoch,identity)
+        syncReadingData(repo,nodeId,configRevision,epoch,identity,false)
         manager.update(manager.row(repo.libraryId).copy(lastSyncedAt = Instant.now().toString()))
         putProgress(repo, operationId, "completed", "finalize", count, null, null)
     }
 
-    private fun syncTopics(repo:LibraryRepository,nodeId:String,configRevision:String,epoch:String,identity:JSONObject) {
+    private fun syncReadingData(repo:LibraryRepository,nodeId:String,configRevision:String,epoch:String,identity:JSONObject,bootstrap:Boolean) {
         val supported = identity.optJSONObject("capabilities")?.optBoolean("topicSync")==true
         repo.dao.putMeta(LibraryMeta("topic-support",if (supported) "ready" else "upgrade"))
-        if (!supported) return
         fun send(action:String,args:JSONObject):JSONObject {
             args.put("libraryId",repo.libraryId).put("epoch",epoch).put("deviceId",repo.deviceId)
             return rpc(nodeId,configRevision,action,args)
         }
+        if(identity.optJSONObject("capabilities")?.optBoolean("collectionHighlights")==true)
+            CollectionHighlights(repo).sync(epoch,bootstrap,::send) { ref -> downloadPayloadObject(repo,nodeId,configRevision,epoch,ref) }
+        if (!supported) return
         TopicSync(repo,epoch,::send,
             { ref -> downloadPayloadObject(repo,nodeId,configRevision,epoch,ref) },
             { op ->

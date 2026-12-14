@@ -1,6 +1,6 @@
 ---
 name: shiwen-library
-description: Save diaries, reading notes, ideas, web articles and other materials into Shiwen, or use its 待探索 pool to submit sourced questions, review candidates, link responses and arrange home recommendations. Also use it to organize source passages into themes when requested. Use Shiwen MCP tools or its CLI; do not access its database directly.
+description: Save diaries, reading notes, ideas, web articles and other materials into Shiwen, or use its 待探索 pool to submit sourced questions, review candidates, link responses and arrange home recommendations. Use 本周主题 for weekly writing, quick thoughts and source-linked drafts. Also use it to organize source passages into themes when requested. Use Shiwen MCP tools or its CLI; do not access its database directly.
 ---
 
 # Shiwen library
@@ -41,6 +41,15 @@ Delete only the records the user requested. Read each target first: a newly impo
 When the user asks to save a theme, use `shiwen_theme_create` with a title, optional summary and new requestId. To add to an existing theme, use `shiwen_theme_list` (follow nextOffset) to find its ID and current revision. For a review of open questions, check later entries for answers and cite the original passages. Present candidates in chat until the user asks to save them. When saving an agreed set, keep the chosen titles and use a separate member for each quoted passage.
 
 Read each source with `shiwen_read`. For `shiwen_theme_member_add` pass themeId, current theme revision, sourceRecordId, sourceRevision, expectedLibraryId set to the libraryId from that source read, and an exact quote. Use field `body` for ordinary records, `reflection` for a reading note's own thought, or `excerpt` with its zero-based excerptIndex for book text. When the quote repeats, pass absolute UTF-16 start and end offsets in that field (end exclusive). Pass the returned revision to the next addition. Retry a timed-out mutation with the same arguments and requestId. After a conflict reread the source or list the theme before choosing a new request.
+
+## 本周主题与每周写作
+
+- 用户说「记到本周主题」「回看这周的想法」或「挑几条写成长文」时，先用 `shiwen_weekly_read`。传用户当地那一周的周一日期 `week`（YYYY-MM-DD），从结果取 `libraryId`。本周推荐、待探索排期和普通主题另有入口。
+- `theme: null` 表示这周还未定题。用户给出题目后，用 `shiwen_weekly_start` 传 `week`、`expectedLibraryId`、`title` 和新的 `requestId`。已有主题时沿用它。
+- 随手记用 `shiwen_weekly_note`，传同一周和资料库、独立的 `requestId`、用户自己的原话 `body` 和 `origin: personal`。工具会同时保存想法和主题关联。AI 扩写另存为批注。
+- 回看时沿 `nextCursor` 翻页，传 `cursor`、`expectedLibraryId` 和首屏的 `theme.revision`。列表里的 `preview` 是节选，要核对全文可用 `shiwen_read` 读取 `sourceRecordId`。已有文章的 `kind` 为 `article`，续写时打开该记录。
+- 起草时把选中且 `selectable` 的 **memberId** 按成文顺序传给 `shiwen_weekly_draft.memberIds`，同时传 `week`、`expectedLibraryId` 和新的 `requestId`。返回的 `id` 是可继续编辑的文章，保留原句和来源。写入超时时用原参数和同一个请求号重试。
+- 读取需要 read，定题需要 read 和 create，记一句与起草还需要 update 来关联已有主题。
 
 ## AI annotations
 

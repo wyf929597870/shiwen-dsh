@@ -1,3 +1,4 @@
+import {WeeklyWriting} from './WeeklyWriting.jsx';
 import {Recommendations} from './Recommendations.jsx';
 import {createPortal} from 'react-dom';
 import {requestRecord} from './RelatedArticles.jsx';
@@ -18,6 +19,8 @@ function RecentIndex({rpc,locale,layout}){
   </aside>;
 }
 export function HomeOverview({rpc,locale,layout,composer}){
+ const lang=useSyncExternalStore(fn=>locale.subscribe(fn),()=>locale.getSnapshot().active);
+ const t=(zh,en)=>String(lang).startsWith('zh')?zh:en;
  const root=useRef(null),[host,setHost]=useState(null);
  useLayoutEffect(()=>{
   const wide=window.matchMedia('(min-width: 1150px)');
@@ -27,6 +30,7 @@ export function HomeOverview({rpc,locale,layout,composer}){
  },[]);
  return <div className="sw-home-overview" ref={root}>
   {host&&createPortal(<RecentIndex rpc={rpc} locale={locale} layout={layout}/>,host)}
+  <WeeklyWriting rpc={rpc} t={t} onArticle={(id,libraryId)=>requestRecord(id,layout,'articles',{libraryId,edit:true})}/>
   <Recommendations rpc={rpc} layout={layout} composer={composer}/>
  </div>;
 }

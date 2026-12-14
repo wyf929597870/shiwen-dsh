@@ -34,6 +34,7 @@ export const explorationTools={
     ...library,view:z.enum(['raw','accepted','skipped','all','reviews']).default('raw'),recordId:id.optional(),
     type:z.enum(['explore','follow_up']).optional(),reason:z.enum(['source_unmapped','possible_duplicate','revised_discovery']).optional(),cursor:position.optional()
   }),
+  shiwen_exploration_questions_for_response:tool('read','List the questions answered by this record.',{...library,recordId:id}),
   shiwen_exploration_read:tool('read','Read a question and its currently valid evidence.',{...library,questionId:id.optional(),reviewItemId:id.optional()}),
   shiwen_exploration_review:tool('update','Apply a user decision to a versioned question.',{
     ...write,questionId:id.optional(),expectedRevision:revision.optional(),reviewItemId:id.optional(),

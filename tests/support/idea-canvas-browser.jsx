@@ -29,6 +29,12 @@ async function verify(){
   if(titles().filter(x=>x==='每周回看').length!==1||titles().includes('春天播种'))throw Error('重复起点或出现无关结果');
   pick(first,'查看原文').click();
   const mark=await until(()=>canvas.querySelector('.sw-canvas-reader mark'));
+  const reader=mark.closest('dialog');
+  pick(reader,'信息').click();
+  const sourceInfo=await until(()=>reader.querySelector('.sw-document-info[open]'));
+  if(sourceInfo.matches(':modal')||reader.querySelector('article').getBoundingClientRect().right>sourceInfo.getBoundingClientRect().left+1)throw Error('画布信息遮挡原文');
+  pick(sourceInfo,'关闭').click();
+  if(!reader.open||sourceInfo.open)throw Error('关闭信息应返回画布中的原文');
   if(!mark.textContent.trim()||!canvas.querySelector('.sw-canvas-reader .sw-markdown'))throw Error('原文或命中缺失');
   const content=first.querySelector('.sw-canvas-content');
   if(content.firstElementChild.textContent!==mark.textContent||content.lastElementChild.textContent!==canvas.querySelector('.sw-canvas-reader h2').textContent)throw Error('卡片应先显示命中原文，再显示来源标题');
@@ -77,9 +83,10 @@ async function verify(){
   pick(outline,'在创作中打开').click();
   await until(()=>document.querySelector('.sw-detail h2')?.textContent==='每周回看 · 文章大纲');
   if(!pick(document,'编辑'))throw Error('大纲无法进入创作编辑');
-  const references=await until(()=>document.querySelector('.sw-detail .sw-article-references'));
+  if(document.querySelector('.sw-document-info[open]'))throw Error('文章信息默认展开');
+  pick(document,'信息').click();
+  const references=await until(()=>document.querySelector('.sw-document-info[open] .sw-article-references'));
   if(!pick(references,'每周回看')||!pick(references,childTitle)||pick(references,removedTitle))throw Error('引用素材没有按标题显示');
-  if(document.querySelector('.sw-article-tools')?.open)throw Error('文章工具默认展开');
   pick(references,'每周回看').click();
   await until(()=>document.querySelector('.sw-detail h2')?.textContent==='每周回看');
   show('shiwen-collections');
@@ -94,6 +101,11 @@ async function verify(){
   input.dispatchEvent(new Event('input',{bubbles:true}));
   (await until(()=>document.querySelector('.sw-search-result'))).click();
   await until(()=>document.querySelector('.rn-detail-excerpt')?.textContent==='番红花开在秋天。');
+  pick(document,'信息').click();
+  const noteInfo=await until(()=>document.querySelector('.sw-document-info[open]'));
+  if(noteInfo.matches(':modal')||document.querySelector('.rn-main').getBoundingClientRect().right>noteInfo.getBoundingClientRect().left+1)throw Error('笔记信息遮挡原文');
+  if(!noteInfo.querySelector('.rn-detail-meta')?.textContent.includes('11'))throw Error('笔记信息缺少当前摘录页码');
+  pick(noteInfo,'关闭').click();
   if(document.querySelector('.rn-detail-thought'))throw Error('纯书摘存在空感想区');
   (await until(()=>pick(document,'在画布中展开'))).click();
   await until(()=>document.querySelector('.sw-canvas-seed .sw-canvas-content strong')?.textContent==='番红花开在秋天。');

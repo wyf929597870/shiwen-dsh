@@ -1,3 +1,4 @@
+import {recordLinks} from '../../plugins/workbench/src/record-links.mjs';
 import MarkdownIt from 'markdown-it';
 
 const safeMarkdown = new MarkdownIt({html:false,linkify:false,typographer:false,breaks:true});
@@ -30,8 +31,10 @@ safeMarkdown.renderer.rules.link_open = (tokens, index, options, env, self) => {
 safeMarkdown.renderer.rules.table_open = () => '<div class="md-table"><table>\n';
 safeMarkdown.renderer.rules.table_close = () => '</table></div>\n';
 
-export function renderMarkdownHtml(markdown = '', language = 'zh-CN') {
-  return safeMarkdown.render(String(markdown ?? ''),{language});
+safeMarkdown.use(recordLinks);
+
+export function renderMarkdownHtml(markdown = '', language = 'zh-CN', options = {}) {
+  return safeMarkdown.render(String(markdown ?? ''),{language,...options});
 }
 
 export function attachmentImageIds(markdown = '') {

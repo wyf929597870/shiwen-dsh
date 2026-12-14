@@ -1330,6 +1330,12 @@ class LibraryManager(context: Context, private val namespace: String = "shiwen-l
         recoverRestoreReservations()
         return registry.dao().all()
     }
+    @Synchronized internal fun markMerged(sourceId: String, targetId: String) {
+        val source = row(sourceId)
+        if (!source.name.endsWith("（合并归档）")) update(source.copy(name = source.name.take(74) + "（合并归档）"))
+        if (prefs.getString("activeLibraryId", null) == sourceId) select(targetId)
+    }
+
     @Synchronized fun select(id: String): LibraryRepository {
         recoverRestoreReservations()
         val row = checkNotNull(registry.dao().get(id)) { "LIBRARY_NOT_FOUND" }

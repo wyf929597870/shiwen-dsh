@@ -7,7 +7,9 @@ export interface AgentConversationSnapshot { items:AgentConversation[]; activeId
 export interface AgentTask { id:string; conversationId:string; input:string; output:string; status:'admitted'|'running'|'succeeded'|'failed'|'interrupted'|'cancelled'; error?:string; model:string; updatedAt:string; recordId?:string; contextTurns:number; omittedTurns:number }
 export type PhoneModel = {configured:true; name:string; baseUrl:string; model:string; revision:string};
 export type ModelConfig = ({configured:false}|PhoneModel) & {models:PhoneModel[]};
+export interface CollectionHighlight { id:string; recordId:string; version:string; start:number; quote:string; prefix:string; suffix:string; note:string; deleted:boolean }
 export interface Methods {
+  collectionHighlights: {args:{method:'highlightList'|'highlightSave';args:{recordId:string;row?:CollectionHighlight;expectedVersion?:string|null}};result:{result:CollectionHighlight|CollectionHighlight[]}};
   appInfo: {args:Record<string,never>; result:{versionName:string;versionCode:number}};
   libraryList: {args:Record<string,never>; result:LibraryRegistry};
   libraryCreate: {args:{name:string}; result:LibraryContext};
@@ -97,6 +99,7 @@ export interface Methods {
   configureExternalClient: {args:{id:string; name:string; scopes:ExternalPermission[]}; result:ExternalClientMetadata & {nodeChanged?:boolean;credentialDisplayed:boolean}};
   nodeExternalRevoke: {args:{id:string; clientId:string}; result:{revoked:true;nodeChanged?:boolean}};
   recoveryInspect: {args:{libraryId:string;nodeId:string;configRevision:number};result:RecoveryInspection};
+  mergeCancel: {args:{libraryId:string;nodeId:string;configRevision:string;taskId:string};result:RecoveryTask};
   recoveryStart: {args:{libraryId:string;nodeId:string;configRevision:number;mode:RecoveryMode;expectedTarget:RecoveryTarget};result:RecoveryTask};
   recoveryProgress: {args:{libraryId:string;nodeId:string;configRevision:number;taskId:string};result:RecoveryProgress};
   recoveryCandidates: {args:{libraryId:string;nodeId:string;configRevision:number;taskId:string;cursor?:string;limit?:number};result:{items:RecoveryCandidate[];nextCursor?:string|null}};
@@ -152,6 +155,7 @@ export interface MobileRecordInput {
   attachmentDescriptors?:Array<{id:string;hash:string;byteLength:number;name:string}>;
 }
 export interface MobileRecord extends MobileRecordInput {
+  importInfo?:{path:string;links:Array<{path:string;record:string}>};
   id:string;libraryId?:string;revision:number;versionId:string;changeId?:string;baseVersionId?:string|null;serverRevision:number|null;localGeneration:number;
   createdAt:string;updatedAt:string;deleted:boolean;createdByDevice:string|null;syncState:'synced'|'pending'|'conflict'|'local-only'|string;
 }
@@ -177,7 +181,7 @@ export interface SyncConflict {id:string;recordId:string;base:MobileRecord|null;
 export type ConflictResolution={kind:'keep-local'}|{kind:'keep-remote'}|{kind:'merge';record:Pick<MobileRecordInput,'kind'|'title'|'markdown'> & {id:string}};
 export interface LibrarySyncPreferences {libraryId:string;autoSync:boolean;backgroundSync:boolean;conditions?:Record<string,unknown>}
 export interface StorageInfo {availableBytes:number;totalBytes:number;libraryBytes:number;attachmentBytes:number;recordCount:number;versionCount:number;expiredShareBytes:number}
-export type RecoveryMode='initialize'|'coordinator-recovery'|'device-restore';
+export type RecoveryMode='merge'|'initialize'|'coordinator-recovery'|'device-restore';
 export interface RecoveryHead {recordId:string;revision:number;versionId:string|null;changeId:string|null;deleted:boolean}
 export interface RecoveryTarget {libraryId:string;serverId:string;epoch:string;revision:number;integrity:'complete'|'incomplete';recordCount:number;isEmpty:boolean}
 export interface RecoveryInspection {source:{libraryId:string;integrity:'complete'|'incomplete';counts:{records:number;versions:number;attachments:number};missingAttachments:number};target:RecoveryTarget;activeTask:RecoveryTask|null;allowedModes:RecoveryMode[]}

@@ -56,7 +56,7 @@
 .sw-library-view .sw-row small{margin-top:7px;font-size:12px;font-variant-numeric:tabular-nums}
 .sw-library-view .sw-row.selected{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 15%,var(--dsw-alias-bg-base));border-bottom-color:transparent!important;border-radius:8px!important}
 .sw-library-view .sw-detail{padding:0 0 28px 28px;scrollbar-gutter:stable}
-.sw-library-view .sw-detail>h2{font-size:24px;line-height:1.5;font-weight:650}
+.sw-library-view .sw-record-title-row>h2{font-size:24px;line-height:1.5;font-weight:650}
 .sw-library-view .sw-markdown{font-size:16px;line-height:1.9}
 .sw-library-view .sw-markdown h2{font-size:21px}
 .sw-library-view .sw-editor textarea{font-size:16px;line-height:1.9}
@@ -92,7 +92,7 @@
  .sw-panel-heading h1{font-size:24px}
  .sw-panel-heading .sw-sub{font-size:12px}
  .sw-mobile-detail .sw-panel-heading .sw-sub{display:none}
- .sw-library-view .sw-detail>h2{font-size:21px}
+ .sw-library-view .sw-record-title-row>h2{font-size:21px}
  .sw-library-view .sw-detail-head{gap:8px}
  .sw-library-view .sw-detail-head button{min-height:44px;padding:8px;font-size:12px}
  .sw-view button{min-height:44px}
@@ -278,7 +278,7 @@
 
 /* Keep the reading measure independent of the list and window width. */
 .sw-library-view .sw-detail.sw-reading-record{padding:0 clamp(24px,3vw,56px) 48px;scrollbar-gutter:stable both-edges}
-.sw-library-view .sw-reading-record>*{max-width:760px;margin-inline:auto}
+.sw-library-view .sw-reading-record>:not(dialog){max-width:760px;margin-inline:auto}
 .sw-library-view .sw-reading-record>.sw-markdown{line-height:1.95}
 .sw-library-view .sw-reading-record>.sw-markdown p{margin-bottom:1.25em}
 @media(max-width:760px){.sw-library-view .sw-detail.sw-reading-record{padding:0 8px 32px;scrollbar-gutter:auto}}
@@ -329,14 +329,12 @@
  .sw-record-workspace .sw-list-status .sw-count{padding:8px 0}
  .sw-record-workspace .sw-row.selected{border-left:3px solid var(--dsw-alias-state-business-primary)!important}
  .sw-record-workspace .sw-detail,.sw-record-workspace .sw-detail.sw-reading-record{padding:0 30px 32px;scrollbar-gutter:stable}
- .sw-record-workspace .sw-reading-record>*{max-width:820px}
+ .sw-record-workspace .sw-reading-record>:not(dialog){max-width:820px}
  .sw-record-workspace .sw-detail-head{max-width:none;margin:0 0 54px;padding:14px 0;min-height:70px;color:var(--dsw-alias-label-primary)}
  .sw-record-workspace .sw-detail-head>span{border:0;padding:0;color:var(--dsw-alias-label-secondary)}
- .sw-record-workspace .sw-detail>h2{font-size:28px;line-height:1.35}
+ .sw-record-workspace .sw-record-title-row>h2{font-size:28px;line-height:1.35}
  .sw-record-workspace .sw-meta{padding:8px 0 16px}
  .sw-record-workspace .sw-markdown{font-size:17px;line-height:1.8}
- .sw-record-workspace .sw-record-info{margin-top:32px;padding-top:16px;border-top:1px solid var(--dsw-alias-border-l2)}
- .sw-record-workspace .sw-record-info[hidden]{display:none}
  .sw-record-workspace.sw-editing .sw-detail{display:flex;flex-direction:column;overflow:hidden}
  .sw-record-workspace.sw-editing .sw-detail-head{width:100%;margin-bottom:0}
  .sw-record-workspace .sw-draft-status{align-self:center;color:var(--dsw-alias-label-secondary);font-size:12px}

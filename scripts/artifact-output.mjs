@@ -1,13 +1,25 @@
-import {mkdir,mkdtemp,lstat,cp,rename,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,lstat,cp,rename,rm,writeFile,readdir,readlink,realpath} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {join,resolve,basename} from 'node:path';
+import {join,resolve,basename,isAbsolute,sep} from 'node:path';
 
 export async function sha256(path){
  const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');
 }
 async function exists(path){try{return await lstat(path);}catch(e){if(e.code==='ENOENT')return null;throw e;}}
 async function directory(path){const info=await exists(path);if(info&&(!info.isDirectory()||info.isSymbolicLink()))throw Error('Artifact directory must be a real directory: '+path);await mkdir(path,{recursive:true});}
+
+// An unpacked Linux app must keep resolving its links after the stage is renamed.
+async function checkLinuxLinks(root) {
+ const prefix = await realpath(root) + sep;
+ for (const entry of await readdir(root, {recursive:true, withFileTypes:true})) {
+  if (!entry.isSymbolicLink()) continue;
+  const path = join(entry.parentPath, entry.name);
+  if (isAbsolute(await readlink(path)) || !(await realpath(path)).startsWith(prefix)) {
+   throw Error('Unpacked app link points outside the package: ' + path);
+  }
+ }
+}
 
 // Build separately; replace only this platform/channel after all files validate.
 // A failed build never deletes the previous successful package.
@@ -30,7 +42,11 @@ export async function artifactOutput({root,platform,channel='release',args=[]}){
    for(const path of paths){
     const name=basename(path),info=await lstat(path);
     if(names.has(name)||info.isSymbolicLink()||(!info.isFile()&&!(unpacked&&info.isDirectory()))||info.isFile()&&!info.size)throw Error('Invalid artifact: '+path);
-    names.add(name);await cp(path,join(ready,name),{recursive:info.isDirectory()});
+    names.add(name);
+    const copy = join(ready,name);
+    const linuxTree = platform === 'linux' && info.isDirectory();
+    await cp(path,copy,{recursive:info.isDirectory(),verbatimSymlinks:linuxTree});
+    if (linuxTree) await checkLinuxLinks(copy);
     if(info.isFile()){
      const hash=await sha256(path);if(hash!==await sha256(join(ready,name)))throw Error('Artifact copy checksum mismatch');
      await writeFile(join(ready,name+'.sha256'),hash+'  '+name+'\n');
