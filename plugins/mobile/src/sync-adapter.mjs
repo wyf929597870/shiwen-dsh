@@ -11,6 +11,17 @@ const text=(value,name,max=256)=>{if(typeof value!=='string'||!value.trim()||val
 const int=(value,min=0,max=Number.MAX_SAFE_INTEGER)=>{if(!Number.isSafeInteger(value)||value<min||value>max)fail('VALIDATION_ERROR');return value;};
 const decodeBase64=value=>{if(typeof value!=='string'||value.length>Math.ceil(limits.maxPartBytes*4/3)+16)fail('PAYLOAD_TOO_LARGE');const bytes=Buffer.from(value,'base64');if(bytes.toString('base64')!==value)fail('VALIDATION_ERROR',{field:'dataBase64'});return bytes;};
 
+// Leave space for the RPC envelope under Android's 4 MiB decoded response cap.
+// Never split an event or advance the cursor past a withheld event.
+function pagePrefix(items) {
+  let size = 0;
+  for (let i = 0; i < items.length; i++) {
+    size += Buffer.byteLength(JSON.stringify(items[i])) + 1;
+    if (i && size > 3 * 1024 * 1024) return i;
+  }
+  return items.length;
+}
+
 export class MobileSyncAdapter {
   constructor({ctx,library,chunkStore}={}){
     if(!ctx||!library)throw new TypeError('MobileSyncAdapter requires host context and library');
@@ -124,7 +135,13 @@ export class MobileSyncAdapter {
           const bytes=Buffer.from(canonicalJSON(item));if(bytes.length<=limits.maxInlineBytes)return item;
           const published=this.chunks().publish(ctx,{kind:'payload',bytes,digest:sha256(bytes),metadata:{snapshotId:page.snapshotId,entityType:page.entityType,manifestDigest:page.manifestDigest}});
           return {payloadRef:published.payloadRef,digest:published.digest,byteLength:published.byteLength,encodingVersion:'shiwen-json-v1'};
-        });return page;
+        });
+        const count=pagePrefix(page.items);
+        if(count<page.items.length){
+          page.items.length=count;
+          page.nextPageToken=String(Number(request.pageToken??0)+count);
+        }
+        return page;
       }
       if(action==='changes'){
         const page=sync.changes(request),ctx=this.context(request);
@@ -132,6 +149,12 @@ export class MobileSyncAdapter {
           if(event.version&&Buffer.byteLength(canonicalJSON(event.version))>limits.maxInlineBytes){event.versionRef=this.publishPayload(ctx,event.version,{sourceAction:'changesVersion',seq:event.seq,changeId:event.changeId});event.version=null;}
           if(event.activities&&Buffer.byteLength(canonicalJSON(event.activities))>limits.maxInlineBytes){event.activitiesRef=this.publishPayload(ctx,event.activities,{sourceAction:'changesActivities',seq:event.seq,changeId:event.changeId});event.activities=null;}
           if(event.provenance&&Buffer.byteLength(canonicalJSON(event.provenance))>limits.maxInlineBytes){event.provenanceRef=this.publishPayload(ctx,event.provenance,{sourceAction:'changesProvenance',seq:event.seq,changeId:event.changeId});event.provenance=null;}
+        }
+        const count=pagePrefix(page.events);
+        if(count<page.events.length){
+          page.events.length=count;
+          page.nextCursor=page.events.at(-1).seq;
+          page.hasMore=true;
         }
         return page;
       }
@@ -141,7 +164,8 @@ export class MobileSyncAdapter {
         return head;
       }
       const result=action==='identity'?this.identity(request):sync[action](request);
-      if(action==='identity')result.capabilities={...result.capabilities,stagedRecordAttachments:true,planSyncV1:true,topicSync:true,collectionHighlights:true};
+      if(action==='identity' && this.library.plans)result.hasPlans=this.library.plans.call('shiwen_plan_list',{expectedLibraryId:result.libraryId,limit:1}).items.length>0;
+      if(action==='identity')result.capabilities={...result.capabilities,stagedRecordAttachments:true,planSyncV1:true,planCreateV1:true,topicSync:true,collectionHighlights:true};
       return result;
     }
     if(setupActions.has(action)){

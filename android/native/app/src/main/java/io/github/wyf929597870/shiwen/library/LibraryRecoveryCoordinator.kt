@@ -57,18 +57,23 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
             }.getOrDefault(false).not()) missingAttachments++
         val sourceIntegrity = if (repo.registryItem().integrity == "complete" && missingAttachments == 0) "complete" else "incomplete"
         val modes = JSONArray()
-        if (targetRecords == 0) modes.put("initialize")
+        val hasPlans = repo.db.runInTransaction(java.util.concurrent.Callable {
+            (PlanSync(repo).archive()?.optJSONObject("years")?.length() ?: 0) > 0
+        })
+        val emptyTarget = targetRecords == 0 && !target.optBoolean("hasPlans")
+        val canTransfer = !hasPlans || target.optJSONObject("capabilities")?.optBoolean("planCreateV1") == true
+        if (emptyTarget && canTransfer) modes.put("initialize")
         if (source.getString("libraryId") == target.getString("libraryId")) {
             modes.put("coordinator-recovery")
             modes.put("device-restore")
         }
-        if (sourceCount > 0 && targetRecords > 0 && repo.registryItem().role == "standalone" &&
+        if ((sourceCount > 0 || hasPlans) && !emptyTarget && canTransfer && repo.registryItem().role == "standalone" &&
             libraryId != target.getString("libraryId") && target.optJSONObject("capabilities")?.optBoolean("libraryMerge") == true) modes.put("merge")
         val active = task(repo)
         val targetDto = JSONObject().put("serverId", target.getString("serverId"))
             .put("libraryId", target.getString("libraryId")).put("epoch", target.getString("epoch"))
             .put("targetGeneration", target.optLong("targetGeneration")).put("revision", target.optLong("revision"))
-            .put("configRevision", configRevision).put("recordCount", targetRecords).put("isEmpty", targetRecords == 0)
+            .put("configRevision", configRevision).put("recordCount", targetRecords).put("isEmpty", emptyTarget)
             .put("integrity", "complete")
         targetSnapshot.optJSONObject("preview")?.let { preview ->
             val days = preview.getJSONArray("journalDays").strings().toSet()
@@ -385,6 +390,11 @@ internal class LibraryRecoveryCoordinator(context: Context, private val manager:
         sync()
         check(manager.row(id).integrity == "complete" && dest.dao.pendingOutbox(1).isEmpty() &&
             dest.dao.conflicts(1, 0).isEmpty()) { "MERGE_DESTINATION_INCOMPLETE" }
+        val localPlans=source.db.runInTransaction(java.util.concurrent.Callable { PlanSync(source).archive() })
+        if(localPlans?.optBoolean("standalone")==true && localPlans.getJSONObject("years").length()>0){
+            PlanSync(dest).importLocal(localPlans,receipt.getString("setupId"))
+            sync()
+        }
         val preview = readSnapshot(task).getJSONObject("manifest").getJSONObject("counts")
         if (preview.optInt("exploration") > 0) {
             val pool = PhoneExploration(dest)

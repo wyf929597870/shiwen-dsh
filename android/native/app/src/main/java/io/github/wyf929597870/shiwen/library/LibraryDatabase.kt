@@ -162,6 +162,8 @@ interface LibraryDao {
     fun nextDiscoveryChange(after:Long,end:Long):ExplorationChange?
     @Query("SELECT * FROM exploration_changes WHERE seq<:before ORDER BY seq DESC LIMIT 1")
     fun previousDiscoveryChange(before:Long):ExplorationChange?
+    @Query("SELECT * FROM records WHERE deleted=0 AND kind IN ('journal','freewrite','article','reading_note') AND ((contentDay IS NOT NULL AND substr(contentDay,1,4)=:year) OR (contentDay IS NULL AND substr(createdAt,1,10) BETWEEN :start AND :end)) ORDER BY id")
+    fun planRecords(year:String,start:String,end:String):List<LibraryRecord>
     @Query("SELECT * FROM records ORDER BY id") fun allRecords(): List<LibraryRecord>
     @Query("SELECT * FROM heads WHERE recordId=:id") fun head(id: String): LibraryHead?
     @Query("SELECT * FROM heads ORDER BY recordId") fun allHeads(): List<LibraryHead>

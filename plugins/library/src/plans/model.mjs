@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import sha256 from 'fast-sha256';
 import { plan } from '../../../../integration/plans.mjs';
 
 export const canonical = (value) =>
@@ -11,7 +11,11 @@ export const canonical = (value) =>
         )
       : v,
   );
-export const digest = (value) => createHash('sha256').update(canonical(value)).digest('hex');
+const encoder = new TextEncoder();
+export const digest = (value) =>
+  Array.from(sha256.hash(encoder.encode(canonical(value))), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 export function check(ok, message, code = 'invalid_operation', status = 400, currentRevision) {
   if (!ok) throw Object.assign(Error(message), { code, status, currentRevision });
 }
@@ -25,7 +29,7 @@ const units = { book: '本', essay: '篇', freewrite: '次', exercise: '次', re
 export function validate(p) {
   const parsed = plan.safeParse(p);
   check(parsed.success, '计划字段无效 ' + (parsed.error?.issues[0].path.join('.') ?? ''), 'invalid_plan');
-  check(Buffer.byteLength(JSON.stringify(p)) <= 262144, '年度计划超过 256 KiB', 'plan_too_large', 413);
+  check(encoder.encode(JSON.stringify(p)).length <= 262144, '年度计划超过 256 KiB', 'plan_too_large', 413);
   const valid = (ok, path) => check(ok, '计划无效 · ' + path, 'invalid_plan');
   try {
     new Intl.DateTimeFormat('en', { timeZone: p.timeZone });

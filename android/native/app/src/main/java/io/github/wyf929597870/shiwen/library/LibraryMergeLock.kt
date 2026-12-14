@@ -11,7 +11,7 @@ internal fun lockMergeSource(repo: LibraryRepository, taskId: String) {
         for (op in listOf("INSERT", "UPDATE", "DELETE")) {
             val row = if (op == "DELETE") "OLD" else "NEW"
             val protectedKey = if (table == "library_meta")
-                " AND ($row.key LIKE 'workspace-theme:%' OR $row.key LIKE 'topic-part:workspace-theme:%' OR $row.key LIKE 'collection-highlight:%')" else if (table == "exploration_objects") " AND $row.scope='standalone' AND $row.kind LIKE 'exploration_%'" else ""
+                " AND ($row.key LIKE 'workspace-theme:%' OR $row.key LIKE 'topic-part:workspace-theme:%' OR $row.key LIKE 'plans:%' OR $row.key LIKE 'topic-part:plans:%' OR $row.key LIKE 'collection-highlight:%')" else if (table == "exploration_objects") " AND $row.scope='standalone' AND $row.kind LIKE 'exploration_%'" else ""
             sql.execSQL("CREATE TRIGGER IF NOT EXISTS merge_guard_${table}_$op BEFORE $op ON $table " +
                 "WHEN EXISTS (SELECT 1 FROM library_meta WHERE key='merge-write-lock')$protectedKey " +
                 "BEGIN SELECT RAISE(ABORT,'资料库合并中或已归档，请在合并后的资料库保存'); END")

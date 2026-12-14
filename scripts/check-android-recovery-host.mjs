@@ -42,7 +42,7 @@ try{
   env:{...process.env,SHIWEN_SYNC_DIAGNOSTICS:process.env.SHIWEN_SYNC_DIAGNOSTICS??'1'}});
  const base=service.url.slice(0,-1);port=Number(new URL(base).port);
  const bootstrap=await fetch(service.loginUrl,{redirect:'manual'});assert.equal(bootstrap.status,303);
- const post=(path,body,cookie)=>fetch(`${base}${path}`,{method:'POST',redirect:'manual',headers:{'content-type':'application/json',origin:base,cookie},body:JSON.stringify(body)});
+ const post=(path,body,cookie)=>fetch(`${base}${path}`,{method:'POST',redirect:'manual',headers:{connection:'close','content-type':'application/json',origin:base,cookie},body:JSON.stringify(body)});
  const setup=await post('/auth/password',{password},cookies(bootstrap));assert.equal(setup.status,200);
  const ownerCookie=cookies(setup);assert.ok(ownerCookie);
  const sync=async(action,request)=>{const response=await post('/api/shiwen',{method:'mobileSync',args:{action,request}},ownerCookie);
@@ -56,6 +56,9 @@ try{
  const output=(result.stdout+'\n'+result.stderr).replaceAll(password,'[redacted]');
  if(result.status!==0||!/OK \(1 test\)/.test(output)||/FAILURES!!!|INSTRUMENTATION_FAILED/.test(output))throw Error('Android recovery test failed.\n'+output.trim().slice(0,8_000));
  const after=await sync('identity',{protocolVersion:'1.0.0-draft.3',deviceId});
+ const page=await post('/api/shiwen',{method:'shiwen_plan_read',args:{expectedLibraryId:after.libraryId,year:2034,view:'month',month:'2034-02'}},ownerCookie);
+ const plan=(await page.json()).result;
+ assert.equal(plan.focus,'On phone');assert.equal(plan.actual.freewrite,1);
  if(merge){assert.equal(after.libraryId,before.libraryId);assert.equal(after.epoch,before.epoch);}else assert.notEqual(after.libraryId,before.libraryId);
  const snapshot=await sync('bootstrapBegin',{libraryId:after.libraryId,epoch:after.epoch,deviceId});
  if(merge){

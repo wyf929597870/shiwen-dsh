@@ -92,7 +92,7 @@ internal class LibrarySyncCoordinator(context: Context, private val manager: Lib
         val rejectedOperations = repo.dao.allOutbox().filter { isActionableRejection(it.state, it.lastError) }
         val conflicts = repo.dao.conflicts(100_000, 0).size
         val progress = repo.dao.meta("syncProgress")?.let(::JSONObject)
-        return JSONObject().put("state", when {
+        return JSONObject().put("syncRunning", running[libraryId]?.isDone == false).put("state", when {
             row.role == "standalone" -> "standalone"
             row.integrity != "complete" -> "incomplete"
             conflicts > 0 -> "conflicted"
@@ -176,14 +176,15 @@ internal class LibrarySyncCoordinator(context: Context, private val manager: Lib
             val type = types.getString(i)
             check(type in ENTITY_TYPES) { "MOBILE_SYNC_ENTITY_DENIED" }
             var token: String? = null
+            val window = SyncPageWindow()
             var itemCount = 0
             val entityHash = MessageDigest.getInstance("SHA-256")
             entityHash.update('['.code.toByte())
             do {
                 val request = JSONObject().put("libraryId", libraryId).put("epoch", epoch).put("deviceId", repo.deviceId)
-                    .put("snapshotId", snapshotId).put("entityType", type).put("limit", 100)
+                    .put("snapshotId", snapshotId).put("entityType", type)
                 token?.let { request.put("pageToken", it) }
-                val page = rpc(nodeId, configRevision, "bootstrapPage", request)
+                val page = window.read { rpc(nodeId, configRevision, "bootstrapPage", request.put("limit", it)) }
                 check(page.optString("manifestDigest") == expectedDigest && page.optString("snapshotId") == snapshotId) { "SNAPSHOT_CHANGED" }
                 val items = page.getJSONArray("items")
                 for (j in 0 until items.length()) {
@@ -272,9 +273,12 @@ internal class LibrarySyncCoordinator(context: Context, private val manager: Lib
         }
         var cursor = row.cursor ?: "0"
         var count = 0
+        val window = SyncPageWindow()
         while (true) {
-            val page = rpc(nodeId, configRevision, "changes", JSONObject().put("libraryId", repo.libraryId)
-                .put("epoch", epoch).put("deviceId", repo.deviceId).put("cursor", cursorNumber(cursor)).put("limit", 100))
+            val page = window.read { limit ->
+                rpc(nodeId, configRevision, "changes", JSONObject().put("libraryId", repo.libraryId)
+                    .put("epoch", epoch).put("deviceId", repo.deviceId).put("cursor", cursorNumber(cursor)).put("limit", limit))
+            }
             val events = page.getJSONArray("events")
             val resolvedEvents = mutableListOf<JSONObject>()
             for (i in 0 until events.length()) {
@@ -327,7 +331,7 @@ internal class LibrarySyncCoordinator(context: Context, private val manager: Lib
         }
         if(identity.optJSONObject("capabilities")?.optBoolean("collectionHighlights")==true)
             CollectionHighlights(repo).sync(epoch,bootstrap,::send) { ref -> downloadPayloadObject(repo,nodeId,configRevision,epoch,ref) }
-        PlanSync(repo).sync(epoch,identity.optJSONObject("capabilities")?.optBoolean("planSyncV1")==true,::send) {
+        PlanSync(repo).apply { allowCreate=identity.optJSONObject("capabilities")?.optBoolean("planCreateV1")==true }.sync(epoch,identity.optJSONObject("capabilities")?.optBoolean("planSyncV1")==true,::send) {
             ref -> downloadPayloadObject(repo,nodeId,configRevision,epoch,ref)
         }
         if (!supported) return

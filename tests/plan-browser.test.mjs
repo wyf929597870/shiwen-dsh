@@ -23,6 +23,33 @@ test(
       loader: { '.css': 'text' },
     });
     const store = createStore(':memory:');
+    const { libraryId: expectedLibraryId, currentMonth, timeZone } = store.plans.call('shiwen_plan_list', {});
+    const plan = {
+      formatVersion: 1,
+      year: Number(currentMonth.slice(0, 4)),
+      timeZone,
+      theme: 'Test',
+      directions: [],
+      outcomes: [],
+      milestones: [],
+      sources: [],
+      months: [],
+      goals: [
+        { key: 'essay', title: '随笔', metric: 'essay', unit: '篇', target: 6, state: 'open' },
+        { key: 'reflection', title: '札记', metric: 'reflection', unit: '篇', target: 12, state: 'open' },
+      ],
+    };
+    const input = { expectedLibraryId, plan };
+    const { previewHash } = store.plans.call('shiwen_plan_preview', input);
+    store.plans.call('shiwen_plan_create', { ...input, previewHash, requestId: 'test-create' });
+    store.save({ kind: 'article', title: '合成文章', body: '测试文章正文', origin: 'personal' });
+    store.readingNoteSave({
+      requestId: 'note-test',
+      book: '合成笔记',
+      day: currentMonth + '-01',
+      reflection: '合成感想',
+      excerpts: [],
+    });
     const server = createServer(async (req, res) => {
       if (req.method === 'GET') {
         res.setHeader('Content-Type', 'text/html;charset=utf-8');

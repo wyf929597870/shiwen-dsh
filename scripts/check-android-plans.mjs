@@ -33,6 +33,7 @@ try {
       redirect: 'manual',
       headers: {
         'content-type': 'application/json',
+        connection: 'close',
         origin: base,
         cookie,
       },
@@ -161,6 +162,27 @@ try {
     assert.equal(final.revision, 3);
     stats = final.statsVersion;
     await phase('compare');
+    await disconnect();
+    await phase('phoneCreate');
+    await connect();
+    await phase('pushPhone');
+    const phoneHead = { year: 2034, expectedLibraryId };
+    const phoneMonth = () => rpc('shiwen_plan_read', { ...phoneHead, view: 'month', month: '2034-02' });
+    const created = await phoneMonth();
+    assert.equal(created.focus, 'On phone');
+    assert.equal(created.actual.freewrite, 1);
+    await rpc('shiwen_plan_update', {
+      ...phoneHead,
+      requestId: randomUUID(),
+      revision: created.revision,
+      reason: 'desktop reply',
+      operations: [
+        { op: 'setOverview', theme: 'Desktop reply' },
+        { op: 'setMonth', month: '2034-02', focus: 'Desktop month' },
+      ],
+    });
+    await phase('pullDesktop');
+    assert.equal((await phoneMonth()).focus, 'Second phone edit');
     console.log(
       'Phone, desktop and stdio MCP agree after disconnection, concurrent edit, explicit retry and repeated sync.',
     );
@@ -169,14 +191,14 @@ try {
   }
 } catch (error) {
   failed = true;
-  if(error.stdout)console.error(error.stdout.replaceAll(password,'[redacted]'));
+  if (error.stdout) console.error(error.stdout.replaceAll(password, '[redacted]'));
   console.error('Device test failed:', String(error.message).replaceAll(password, '[redacted]'));
-  throw Error(String(error.message).replaceAll(password,'[redacted]'));
+  throw Error(String(error.message).replaceAll(password, '[redacted]'));
 } finally {
   try {
     if (cleanup)
       await cleanup().catch((error) => {
-        if (!failed) throw Error(String(error.message).replaceAll(password,'[redacted]'));
+        if (!failed) throw Error(String(error.message).replaceAll(password, '[redacted]'));
       });
   } finally {
     if (mapped) await adb('reverse', '--remove', endpoint);

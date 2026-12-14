@@ -3173,6 +3173,725 @@
               "properties": {
                 "method": {
                   "type": "string",
+                  "const": "create"
+                },
+                "args": {
+                  "type": "object",
+                  "properties": {
+                    "expectedLibraryId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "plan": {
+                      "type": "object",
+                      "properties": {
+                        "formatVersion": {
+                          "type": "number",
+                          "const": 1
+                        },
+                        "seedKey": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                        },
+                        "year": {
+                          "type": "integer",
+                          "minimum": 1900,
+                          "maximum": 9999
+                        },
+                        "timeZone": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "theme": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 200
+                        },
+                        "directions": {
+                          "minItems": 0,
+                          "maxItems": 30,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "note": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 2000
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "title"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "outcomes": {
+                          "minItems": 0,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "directionKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "directionKey",
+                              "text"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "goals": {
+                          "minItems": 0,
+                          "maxItems": 60,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "directionKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "book",
+                                  "essay",
+                                  "freewrite",
+                                  "exercise",
+                                  "reflection",
+                                  "inquiry",
+                                  "manual",
+                                  "qualitative"
+                                ]
+                              },
+                              "unit": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 20
+                              },
+                              "target": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 1000000
+                              },
+                              "approximate": {
+                                "type": "boolean"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "paused",
+                                  "done",
+                                  "dropped"
+                                ]
+                              },
+                              "sourceKeys": {
+                                "minItems": 0,
+                                "maxItems": 16,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                                }
+                              },
+                              "note": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 2000
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "title",
+                              "metric",
+                              "state"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "milestones": {
+                          "minItems": 0,
+                          "maxItems": 40,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "directionKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "fromMonth": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 12
+                              },
+                              "toMonth": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 12
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "paused",
+                                  "done",
+                                  "dropped"
+                                ]
+                              },
+                              "sourceKeys": {
+                                "minItems": 0,
+                                "maxItems": 16,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                                }
+                              },
+                              "note": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 2000
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "title",
+                              "fromMonth",
+                              "toMonth",
+                              "state"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "readingPolicy": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 2000
+                        },
+                        "sources": {
+                          "minItems": 0,
+                          "maxItems": 150,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "record",
+                                  "annotation",
+                                  "theme",
+                                  "exploration"
+                                ]
+                              },
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "revision": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "parentId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "versionId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "contentHash": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "type",
+                              "id",
+                              "revision",
+                              "title"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "months": {
+                          "minItems": 0,
+                          "maxItems": 12,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "month": {
+                                "type": "string",
+                                "pattern": "^(19|[2-9][0-9])[0-9]{2}-(0[1-9]|1[0-2])$"
+                              },
+                              "focus": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 200
+                              },
+                              "selectionHint": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 300
+                              },
+                              "items": {
+                                "minItems": 0,
+                                "maxItems": 80,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": {
+                                      "type": "string",
+                                      "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200
+                                    },
+                                    "goalKey": {
+                                      "type": "string",
+                                      "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                                    },
+                                    "target": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 1000000
+                                    },
+                                    "unit": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 20
+                                    },
+                                    "basis": {
+                                      "type": "string",
+                                      "enum": [
+                                        "planned",
+                                        "suggested"
+                                      ]
+                                    },
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "open",
+                                        "paused",
+                                        "done",
+                                        "dropped"
+                                      ]
+                                    },
+                                    "sourceKeys": {
+                                      "minItems": 0,
+                                      "maxItems": 16,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                                      }
+                                    },
+                                    "book": {
+                                      "type": "object",
+                                      "properties": {
+                                        "title": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200
+                                        },
+                                        "author": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200
+                                        },
+                                        "genre": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 80
+                                        },
+                                        "difficulty": {
+                                          "type": "integer",
+                                          "minimum": 1,
+                                          "maximum": 5
+                                        }
+                                      },
+                                      "required": [
+                                        "title"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "note": {
+                                      "type": "string",
+                                      "minLength": 0,
+                                      "maxLength": 2000
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "title",
+                                    "basis",
+                                    "state"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "month",
+                              "items"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "formatVersion",
+                        "year",
+                        "timeZone",
+                        "theme",
+                        "directions",
+                        "outcomes",
+                        "goals",
+                        "milestones",
+                        "sources",
+                        "months"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "actions": {
+                      "maxItems": 10000,
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "op": {
+                                "type": "string",
+                                "const": "confirm"
+                              },
+                              "month": {
+                                "type": "string",
+                                "pattern": "^(19|[2-9][0-9])[0-9]{2}-(0[1-9]|1[0-2])$"
+                              },
+                              "goalKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "itemKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "source": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "record",
+                                      "annotation",
+                                      "theme",
+                                      "exploration"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                  },
+                                  "revision": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "parentId": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                  },
+                                  "versionId": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                  },
+                                  "contentHash": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "type",
+                                  "id",
+                                  "revision",
+                                  "title"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "evidenceKey": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "note": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 2000
+                              }
+                            },
+                            "required": [
+                              "op",
+                              "month",
+                              "goalKey",
+                              "evidenceKey",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "op": {
+                                "type": "string",
+                                "const": "revoke"
+                              },
+                              "evidenceKey": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "goalKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              }
+                            },
+                            "required": [
+                              "op",
+                              "evidenceKey",
+                              "goalKey"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "op": {
+                                "type": "string",
+                                "const": "adjust"
+                              },
+                              "month": {
+                                "type": "string",
+                                "pattern": "^(19|[2-9][0-9])[0-9]{2}-(0[1-9]|1[0-2])$"
+                              },
+                              "goalKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "itemKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "delta": {
+                                "type": "integer",
+                                "minimum": -100000,
+                                "maximum": 100000
+                              }
+                            },
+                            "required": [
+                              "op",
+                              "month",
+                              "goalKey",
+                              "delta"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "op": {
+                                "type": "string",
+                                "const": "exclude"
+                              },
+                              "goalKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "sourceId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "excluded": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "op",
+                              "goalKey",
+                              "sourceId",
+                              "excluded"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "op": {
+                                "type": "string",
+                                "const": "start"
+                              },
+                              "month": {
+                                "type": "string",
+                                "pattern": "^(19|[2-9][0-9])[0-9]{2}-(0[1-9]|1[0-2])$"
+                              },
+                              "itemKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              }
+                            },
+                            "required": [
+                              "op",
+                              "month",
+                              "itemKey"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "op": {
+                                "type": "string",
+                                "const": "adjustItem"
+                              },
+                              "month": {
+                                "type": "string",
+                                "pattern": "^(19|[2-9][0-9])[0-9]{2}-(0[1-9]|1[0-2])$"
+                              },
+                              "itemKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                              },
+                              "delta": {
+                                "type": "integer",
+                                "minimum": -100000,
+                                "maximum": 100000
+                              }
+                            },
+                            "required": [
+                              "op",
+                              "month",
+                              "itemKey",
+                              "delta"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "sourceLibraryId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": [
+                    "expectedLibraryId",
+                    "requestId",
+                    "plan"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "method",
+                "args"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string",
                   "const": "update"
                 },
                 "args": {

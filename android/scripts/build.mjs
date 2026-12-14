@@ -16,3 +16,6 @@ await writeFile(resolve(root, 'dist/index.html'), `<!doctype html><html lang="zh
 <meta name="theme-color" content="#1d2127"><title>拾文 · Android 验证</title><link rel="stylesheet" href="./app.css">
 </head><body><div id="root"></div><script type="module" src="./app.js"></script></body></html>`);
 console.log('Built bundled Android probe UI (no server.url, no remote page).');
+// Separate source set: never ship the bridge fixture in the application assets.
+await build({entryPoints:[resolve(root,'scripts/plan-device-fixture.mjs')],bundle:true,format:'iife',
+  outfile:resolve(root,'native/app/build/generated/planTestAssets/plan-device.js'),target:'chrome100',minify:true});

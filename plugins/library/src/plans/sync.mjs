@@ -7,6 +7,7 @@ export function planSync(service, action, request) {
   if (action === 'planApply') {
     if (operation.args.expectedLibraryId !== libraryId) fail('LIBRARY_MISMATCH');
     try {
+      if (operation.method === 'create') return service.createFromPhone(operation.args, 'phone:' + deviceId);
       return service.call('shiwen_plan_' + operation.method, operation.args, 'phone:' + deviceId);
     } catch (e) {
       if (!e.code || !e.status) throw e;
@@ -33,5 +34,12 @@ export function planSync(service, action, request) {
   if (!data || revision !== data.revision) fail('REVISION_CONFLICT');
   const { evidence, ...snapshot } = service.snapshot(data);
   if (snapshot.statsVersion !== statsVersion) fail('REVISION_CONFLICT');
-  return JSON.parse(JSON.stringify({ ...snapshot, plan: data.p, evidence: Object.fromEntries(evidence) }));
+  return JSON.parse(
+    JSON.stringify({
+      ...snapshot,
+      plan: data.p,
+      facts: data.facts.filter((f) => f.active),
+      evidence: Object.fromEntries(evidence),
+    }),
+  );
 }

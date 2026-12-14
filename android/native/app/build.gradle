@@ -9,8 +9,8 @@ android {
         applicationId "io.github.wyf929597870.shiwen"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 72
-        versionName "0.1.85"
+        versionCode 75
+        versionName "0.1.88"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -23,6 +23,7 @@ android {
     kotlinOptions { jvmTarget = '21' }
     sourceSets.main.java.srcDirs += '../core/model/src/main/kotlin'
     sourceSets.androidTest.assets.srcDirs += files("$projectDir/schemas")
+    sourceSets.androidTest.assets.srcDir(layout.buildDirectory.dir("generated/planTestAssets"))
     // Release credentials belong to the build environment, never to the source tree.
     def releaseStore = System.getenv('SHIWEN_ANDROID_KEYSTORE')
     signingConfigs {

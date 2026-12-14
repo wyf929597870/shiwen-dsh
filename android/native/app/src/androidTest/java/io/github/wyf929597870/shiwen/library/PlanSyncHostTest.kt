@@ -102,6 +102,26 @@ class PlanSyncHostTest {
                     assertEquals(1,snapshot().getJSONArray("months").getJSONObject(1).getJSONObject("actual").getInt("books"))
                     assertEquals(3,snapshot().getInt("revision"))
                 }
+                "phoneCreate" -> {
+                    assertTrue(call("read").getBoolean("canCreate"))
+                    val v=exercisePhonePlan(repo,"create")
+                    assertEquals("On phone",v.getString("focus"))
+                    assertEquals(4,call("read").getJSONArray("pending").length())
+                }
+                "pushPhone" -> {
+                    sync()
+                    assertEquals(0,call("read").getJSONArray("pending").length())
+                    assertEquals("Phone edited",exercisePhonePlan(repo,"read").getString("theme"))
+                }
+                "pullDesktop" -> {
+                    sync()
+                    val v=exercisePhonePlan(repo,"read")
+                    assertEquals("Desktop reply",v.getString("theme"))
+                    assertEquals("Desktop month",v.getString("focus"))
+                    exercisePhonePlan(repo,"edit")
+                    sync()
+                    assertEquals(0,call("read").getJSONArray("pending").length())
+                }
                 "compare" -> {
                     sync()
                     assertEquals(arg("stats"),snapshot().getString("statsVersion"))

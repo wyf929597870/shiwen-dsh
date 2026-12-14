@@ -7,14 +7,22 @@ const scenario=new URLSearchParams(location.search).get('scenario')||'normal';
 let conversations=[{id:'preview-chat',title:'新会话',updatedAt:'2026-11-01T08:00:00Z'}];
 const recData=new Map();
 const highlights=new Map();
+const previewPlans={standalone:true,supported:true,years:{},pending:[],version:"",timeZone:"Asia/Shanghai"};
 const phoneModels=['Flash','Pro'].map((model,i)=>({name:'Preview',model,revision:'preview-'+i,baseUrl:'https://example.invalid/v1/',configured:true}));
 export async function bootstrap(){return {...library};}
 export async function call(method,args={}){
   if(scenario==='error'&&['recordList','review'].includes(method))throw Error('模拟读取失败');
   switch(method){
     case 'workspacePlans':{
-      if(args.method!=='read')throw Error('预览不保存计划');
-      return {result:{supported:true,years:{},pending:[],timeZone:'Asia/Shanghai',syncedAt:new Date().toISOString()}};
+      if(args.method==='records')return {result:{records:[]}};
+      if(args.method==='commit'){
+        if(args.args.version!==previewPlans.version)throw Error('PLAN_CHANGED');
+        const row=args.args.snapshot;
+        previewPlans.years[row.year]=structuredClone(row);
+        previewPlans.version=crypto.randomUUID();
+        return {result:{status:'saved'}};
+      }
+      return {result:structuredClone(previewPlans)};
     }
     case 'collectionHighlights':{
       const {recordId,row}=args.args;

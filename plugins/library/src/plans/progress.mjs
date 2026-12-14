@@ -16,14 +16,20 @@ export function recordsFor(p, records) {
   for (const r of records) {
     const day = r.imported || r.dated ? r.contentDay : dateKey(r.created, p.timeZone);
     if (!day?.startsWith(p.year + '-')) continue;
-    const doc = JSON.parse(r.doc);
-    const personal = r.origin === 'personal' && count(readDoc(doc, r.origin).groups.personal) > 0;
+    const doc = r.doc ? JSON.parse(r.doc) : null;
+    const personal =
+      r.origin === 'personal' &&
+      (doc ? count(readDoc(doc, r.origin).groups.personal) > 0 : r.personal === true);
     let metric,
       candidate = false;
     if (r.kind === 'freewrite' && (personal || r.origin === 'unknown')) {
       metric = 'freewrite';
       candidate = !personal;
-    } else if (r.kind === 'journal' && personal && parseJournalGoals(markdownSource(doc)).exercise?.completed)
+    } else if (
+      r.kind === 'journal' &&
+      personal &&
+      parseJournalGoals(doc ? markdownSource(doc) : r.journal || '').exercise?.completed
+    )
       metric = 'exercise';
     else if (r.kind === 'reading_note' && personal) {
       metric = 'reflection';
@@ -151,10 +157,14 @@ export function progress(p, facts, args, rows, sourceStatus) {
 function evidenceFor(g, rows, facts, sourceStatus) {
   const relevant = facts.filter((f) => f.goalKey === g.key && f.active);
   const excluded = new Set(relevant.filter((f) => f.op === 'exclude').map((f) => f.sourceId));
+  const confirmed = new Set(
+    relevant.filter((f) => f.op === 'confirm' && f.source?.type === 'record').map((f) => f.source.id),
+  );
   const seen = new Set(),
     out = [];
   for (const row of rows) {
     if (row.metric !== g.metric && !(row.metric === 'essay' && g.metric === 'reflection')) continue;
+    if (row.candidate && confirmed.has(row.sourceId)) continue;
     const skip = excluded.has(row.sourceId);
     const amount = skip || row.candidate || seen.has(row.evidenceKey) ? 0 : 1;
     if (amount) seen.add(row.evidenceKey);
@@ -225,6 +235,7 @@ export function project(p, facts, rows, sourceStatus, revision) {
       const actual = (m.actual[g.key] = g.target ? Math.max(0, raw + delta) : null);
       return {
         month: m.month,
+        candidates: data.filter((e) => e.candidate && ['essay', 'reflection'].includes(g.metric)).length,
         planned: quota('planned'),
         suggested: quota('suggested'),
         actual,

@@ -32,6 +32,7 @@ class LibraryRecoveryHostTest {
         val recovery = LibraryRecoveryCoordinator(context, manager, nodes, sync)
         try {
             val repo = manager.create("Phone first fixture")
+            exercisePhonePlan(repo,"create")
             val libraryId = repo.libraryId; val deviceId = repo.deviceId
             val first = repo.create(UUID.randomUUID().toString(),JSONObject().put("kind","journal").put("origin","personal")
                 .put("processing","original").put("contentDay","2024-04-01").put("title","Phone-first journal").put("markdown","第一版"),1)
@@ -166,6 +167,7 @@ class LibraryRecoveryHostTest {
         val recovery = LibraryRecoveryCoordinator(context,manager,nodes,sync)
         try {
             val source = manager.create("Phone merge fixture")
+            exercisePhonePlan(source,"create")
             fun entry(kind:String,body:String,time:String) = obj("kind" to kind,"body" to body,
                 "requestId" to UUID.randomUUID().toString(),"time" to "2026-11-30T${time}:00+08:00")
             io.github.wyf929597870.shiwen.widget.saveQuickNote(source,entry("journal","phone entry","09:45"))

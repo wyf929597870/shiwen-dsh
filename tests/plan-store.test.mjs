@@ -398,3 +398,219 @@ test('cursor invalidation, independently confirmed essays, duplicates and month 
   assert.throws(() => change([{ op: 'setState', entity: 'item', key: 'a', state: 'done' }]));
   assert.throws(() => change([{ op: 'setMonth', month: '2031-12', focus: 'x' }]), { code: 'invalid_period' });
 });
+
+test('linked reflections are candidates by month until confirmed and return after revocation', async (t) => {
+  const { s, call, create, change, read } = setup(t);
+  call('create', create);
+  change([{ op: 'putGoal', value: goal('reflection', '篇') }]);
+  const note = (reflection, day) =>
+    s.readingNoteSave({
+      requestId: randomUUID(),
+      book: '合成书目',
+      day,
+      reflection,
+      excerpts: [{ text: '合成摘录', page: '1' }],
+    });
+  const n = note('个人感想', '2032-01-12');
+  note('', '2032-01-11');
+  note('其他感想', '2032-02-11');
+  const get = () => read('evidence', { month: jan, goalKey: 'reflection' }).items;
+  assert.deepEqual(
+    get().map((r) => r.sourceId),
+    [n.id],
+  );
+  assert.equal(read('month', { month: jan }).actual.reflection, 0);
+  assert.equal(read().goals.find((g) => g.key === 'reflection').basisBreakdown[0].candidates, 1);
+  const action = {
+    op: 'confirm',
+    goalKey: 'reflection',
+    month: jan,
+    evidenceKey: n.id,
+    label: n.title,
+    source: { type: 'record', key: 'note', id: n.id, title: n.title, revision: n.revision },
+  };
+  change(action);
+  assert.deepEqual(
+    get().map((r) => r.op),
+    ['confirm'],
+  );
+  assert.equal(get()[0].source.id, n.id);
+  assert.equal(read('month', { month: jan }).actual.reflection, 1);
+  change({ op: 'revoke', goalKey: 'reflection', evidenceKey: n.id });
+  assert.equal(get()[0].candidate, true);
+  const phone = await phonePlans(
+    async () => ({
+      result: {
+        supported: true,
+        years: {
+          [year]: {
+            year,
+            months: [],
+            evidence: { 'goal:reflection': read('evidence', { goalKey: 'reflection' }).items },
+          },
+        },
+        pending: [],
+        timeZone: 'Asia/Shanghai',
+      },
+    }),
+    'lib',
+    'shiwen_plan_read',
+    { year, view: 'evidence', month: jan, goalKey: 'reflection' },
+  );
+  assert.deepEqual(phone.items, get());
+});
+
+test('plan empty states distinguish failed and pending sync from an incompatible node', async () => {
+  const notice = async (status, unsupportedNode = false) =>
+    (
+      await phonePlans(
+        async (m) => (m === 'syncStatus' ? status : { result: { supported: false, unsupportedNode } }),
+        'lib',
+        'shiwen_plan_list',
+        {},
+      )
+    ).notice;
+  assert.match(await notice({}), /尚未同步/);
+  assert.match(await notice({ syncRunning: true }), /正在同步/);
+  assert.match(await notice({ lastError: 'SYNC_CHANGES_NODE_RESPONSE_TOO_LARGE' }), /单页数据过大/);
+  assert.match(await notice({}, true), /新版桌面端/);
+});
+
+test('large mobile pages use encoded bytes and return every change and snapshot item exactly once', async (t) => {
+  const binding = { libraryId: 'lib', epoch: 'epoch', deviceId: 'phone' };
+  const records = Array.from({ length: 23 }, (_, i) => ({ id: i, body: '测'.repeat(140000) }));
+  const sync = {
+    identity: () => ({ ...binding, capabilities: {} }),
+    changes: ({ cursor }) => ({
+      events: records.slice(cursor).map((record) => ({ seq: record.id + 1, record })),
+      nextCursor: records.length,
+      hasMore: false,
+      highWatermark: records.length,
+    }),
+    bootstrapPage: ({ pageToken }) => ({ items: records.slice(Number(pageToken)), nextPageToken: null }),
+  };
+  const host = createMobileSyncAdapter({ ctx: {}, library: { mobileSync: () => sync } });
+  t.after(() => host.close());
+  await host.execute('identity', { deviceId: binding.deviceId, protocolVersion: '1.0.0-draft.3' });
+  for (const action of ['changes', 'bootstrapPage']) {
+    const ids = [];
+    for (let i = 0; i < 10; i++) {
+      const page = await host.execute(action, {
+        ...binding,
+        cursor: ids.length,
+        pageToken: String(ids.length),
+      });
+      assert.ok(Buffer.byteLength(JSON.stringify(page)) < 4 * 1024 * 1024);
+      if (action === 'changes') {
+        ids.push(...page.events.map((e) => e.record.id));
+        assert.equal(page.nextCursor, ids.length);
+        if (!page.hasMore) break;
+      } else {
+        ids.push(...page.items.map((e) => e.id));
+        if (page.nextPageToken === null) break;
+        assert.equal(Number(page.nextPageToken), ids.length);
+      }
+    }
+    assert.deepEqual(
+      ids,
+      records.map((r) => r.id),
+    );
+  }
+});
+
+test('phone-first plan creation imports progress atomically, replays and never replaces a same-year plan', async (t) => {
+  const { s, read } = setup(t);
+  const host = createMobileSyncAdapter({ ctx: {}, library: s });
+  t.after(() => host.close());
+  const deviceId = randomUUID();
+  const { libraryId, epoch, capabilities } = await host.execute('identity', {
+    deviceId,
+    protocolVersion: '1.0.0-draft.3',
+  });
+  assert.equal(capabilities.planCreateV1, true);
+  const { seedKey, ...ordinary } = plan;
+  const apply = (args) =>
+    host.execute('planApply', { libraryId, epoch, deviceId, operation: { method: 'create', args } });
+  const args = {
+    expectedLibraryId: libraryId,
+    requestId: randomUUID(),
+    plan: ordinary,
+    actions: [
+      { op: 'confirm', goalKey: 'book', itemKey: 'a', evidenceKey: 'example', label: 'Alpha', month: jan },
+    ],
+  };
+  const failed = await apply({
+    ...args,
+    actions: [...args.actions, { op: 'adjust', goalKey: 'absent', delta: 1, month: jan }],
+  });
+  assert.equal(failed.status, 'conflict');
+  assert.equal(read().exists, false);
+  const receipt = await apply(args);
+  assert.equal(receipt.revision, 2);
+  assert.deepEqual(await apply(args), receipt);
+  assert.equal(read('month', { month: jan }).actual.book, 1);
+  assert.equal((await apply({ ...args, requestId: randomUUID() })).code, 'year_exists');
+  assert.equal(read().revision, 2);
+});
+test('independent mobile library creates and edits a year and recalculates local progress after reopening', async () => {
+  let state = { years: {}, standalone: true, version: '0', timeZone: 'Asia/Shanghai', pending: [] };
+  const libraryId = 'independent';
+  const rows = [
+    {
+      id: 'w',
+      title: 'Example',
+      kind: 'freewrite',
+      personal: true,
+      origin: 'personal',
+      dated: true,
+      contentDay: jan + '-01',
+      revision: 1,
+    },
+    {
+      id: 'j',
+      kind: 'journal',
+      personal: true,
+      origin: 'personal',
+      dated: true,
+      contentDay: jan + '-01',
+      journal: '| 项目 | 状态 |\n| --- | --- |\n| 运动 | ✓ |',
+      revision: 1,
+    },
+  ];
+  const local = async (method, { method: action, args }) => {
+    assert.equal(method, 'workspacePlans');
+    if (action === 'read') return { result: structuredClone(state) };
+    if (action === 'records') return { result: { records: rows } };
+    assert.equal(action, 'commit');
+    assert.equal(args.version, state.version);
+    state.years[args.snapshot.year] = structuredClone(args.snapshot);
+    state.version = randomUUID();
+    return { result: {} };
+  };
+  const invoke = (method, args = {}) =>
+    phonePlans(local, libraryId, 'shiwen_plan_' + method, { expectedLibraryId: libraryId, ...args });
+  const { seedKey, ...p } = plan;
+  const { previewHash } = await invoke('preview', { plan: p });
+  await invoke('create', { plan: p, previewHash, requestId: randomUUID() });
+  const update = {
+    year,
+    requestId: randomUUID(),
+    revision: 1,
+    reason: 'edit',
+    operations: [
+      { op: 'setOverview', theme: 'Mobile' },
+      { op: 'setMonth', month: jan, focus: 'New' },
+    ],
+  };
+  await invoke('update', update);
+  await assert.rejects(() => invoke('update', { ...update, requestId: randomUUID() }));
+  state = JSON.parse(JSON.stringify(state));
+  const read = () => invoke('read', { view: 'month', year, month: jan });
+  assert.equal((await read()).focus, 'New');
+  assert.equal((await invoke('list')).items[0].theme, 'Mobile');
+  assert.equal((await read()).actual.freewrite, 1);
+  assert.equal((await read()).actual.exercise, 1);
+  rows.shift();
+  assert.equal((await read()).actual.freewrite, 0);
+  assert.deepEqual(state.pending, []);
+});

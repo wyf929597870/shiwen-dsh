@@ -350,17 +350,15 @@ export function createPlans({ db, api, syncMeta }) {
       month: currentMonth,
       total: m.items.length,
       completed: m.items.filter((i) => i.displayState === 'done').length,
-      items: active
-        .slice(0, 3)
-        .map(({ key, title, actual, target, unit, basis, displayState }) => ({
-          key,
-          title,
-          actual,
-          target,
-          unit,
-          basis,
-          displayState,
-        })),
+      items: active.slice(0, 3).map(({ key, title, actual, target, unit, basis, displayState }) => ({
+        key,
+        title,
+        actual,
+        target,
+        unit,
+        basis,
+        displayState,
+      })),
     };
   }
   function write(name, a, actor) {
@@ -506,5 +504,61 @@ export function createPlans({ db, api, syncMeta }) {
       run('UPDATE external_clients SET last_used=? WHERE id=?', new Date().toISOString(), actor.slice(9));
     return result;
   }
-  return { call, material, load, snapshot };
+  // A phone-first library may already have progress when it joins the desktop.
+  // Import the entire year atomically. Never replace an existing year or seed.
+  const createFromPhone = db.transaction((args, actor) => {
+    const { expectedLibraryId, requestId, sourceLibraryId } = args;
+    check(expectedLibraryId === library(), '资料库已切换', 'library_changed', 409);
+    const key = [epoch(), actor + ':create', requestId];
+    const fingerprint = digest(args);
+    const prior = one('SELECT * FROM plan_receipts WHERE epoch=? AND actor=? AND request_id=?', ...key);
+    if (prior) {
+      check(prior.fingerprint === fingerprint, '请求号已使用', 'request_reused', 409);
+      return JSON.parse(prior.result);
+    }
+    const { plan: p, actions = [] } = structuredClone(args);
+    check(!p.seedKey, '手机不能执行私人初始化');
+    check(!load(p.year), '电脑已有同年计划，手机计划已保留，请核对后处理', 'year_exists', 409);
+    if (sourceLibraryId && sourceLibraryId !== expectedLibraryId) {
+      const mapped = (id) =>
+        one(
+          'SELECT target_id FROM sync_merge_mapping WHERE source_library=? AND target_library=? AND source_id=?',
+          sourceLibraryId,
+          expectedLibraryId,
+          id,
+        )?.target_id ?? id;
+      function remap(s) {
+        if (!s) return;
+        for (const field of ['id', 'parentId', 'versionId']) if (s[field]) s[field] = mapped(s[field]);
+      }
+      p.sources.forEach(remap);
+      for (const a of actions) {
+        if (a.source && a.evidenceKey === a.source.id) a.evidenceKey = mapped(a.evidenceKey);
+        remap(a.source);
+        if (a.sourceId) a.sourceId = mapped(a.sourceId);
+      }
+    }
+    const input = { expectedLibraryId, plan: p };
+    const v = preview(input);
+    check(v.status === 'ready', v.blockers[0]?.message || '请核对手机计划及关联资料', 'invalid_plan', 409);
+    const result = call('shiwen_plan_create', { ...input, previewHash: v.previewHash, requestId }, actor);
+    for (const [index, action] of actions.entries()) {
+      const row = call(
+        'shiwen_plan_progress',
+        {
+          expectedLibraryId,
+          year: p.year,
+          action,
+          revision: result.revision,
+          reason: '手机计划首次同步',
+          requestId: digest([requestId, index]),
+        },
+        actor,
+      );
+      result.revision = row.revision;
+    }
+    run('INSERT INTO plan_receipts VALUES(?,?,?,?,?)', ...key, fingerprint, JSON.stringify(result));
+    return result;
+  });
+  return { call, material, load, snapshot, createFromPhone };
 }

@@ -95,8 +95,21 @@ internal class LibraryClientArchive(context: Context) {
             require(archive.keys().asSequence().all { it in setOf("version", "editorDrafts", "agentArchive", "draftAttachments", "workspaceThemes", "exploration", "collectionHighlights","plans") }) { "CLIENT_ARCHIVE_UNEXPECTED_FIELD" }
             archive.optJSONObject("plans")?.let { plans ->
                 require(plans.getString("libraryId").isNotBlank() && plans.getString("deviceId").isNotBlank())
-                plans.getJSONObject("years")
-                plans.getJSONArray("pending").objects().forEach { require(it.getJSONObject("operation").getString("method") in setOf("progress","update")) }
+                val years=plans.getJSONObject("years")
+                for(key in years.keys()) {
+                    val row=years.getJSONObject(key)
+                    val plan=row.getJSONObject("plan")
+                    require(key.length==4 && row.getInt("year").toString()==key && row.getInt("revision")>0)
+                    require(plan.getInt("year").toString()==key && plan.getInt("formatVersion")==1)
+                    plan.getJSONArray("months")
+                }
+                plans.getJSONArray("pending").objects().forEach { item ->
+                    val operation=item.getJSONObject("operation")
+                    require(operation.getString("method") in setOf("create","progress","update"))
+                    val args=operation.getJSONObject("args")
+                    require(item.getLong("baseRevision")>=0 && args.getString("requestId")==item.getString("operationId"))
+                    require(args.getString("expectedLibraryId")==plans.getString("libraryId"))
+                }
             }
             archive.optJSONArray("workspaceThemes")?.let { themes ->
                 val ids = mutableSetOf<String>()

@@ -26,7 +26,7 @@ export interface Methods {
   phoneSemanticStatus: {args:{libraryId:string;start?:boolean;retry?:boolean};result:{libraryScope:string;state:string;canSearchSemantic:boolean;completed:number;total:number;message?:string}};
   phoneSemanticSearch: {args:{libraryId:string;query:string;offset?:number;limit?:number};result:{libraryScope:string;total:number;items:object[];nextOffset:number|null}};
   workspaceSearch: {args:{libraryId:string;query:string;related?:boolean;offset?:number;limit?:number};result:{libraryScope:string;total:number;items:object[];nextOffset:number|null}};
-  workspacePlans: {args:{libraryId:string;method:'read'|'queue'|'retry'|'discard';args:Record<string,unknown>};result:{result:{supported:boolean;years:Record<string,object>;pending:object[];conflict?:object;syncedAt?:string}}};
+  workspacePlans: {args:{libraryId:string;method:'read'|'records'|'commit'|'queue'|'retry'|'discard';args:Record<string,unknown>};result:{result:{supported:boolean;years:Record<string,object>;pending:object[];conflict?:object;syncedAt?:string}}};
   workspaceThemes: {args:{libraryId:string;method:string;args:Record<string,unknown>};result:{result:unknown}};
   explorationCall: {args:{libraryId:string;method:string;args:Record<string,unknown>};result:{result:unknown}};
   workspaceRemote: {args:{libraryId:string;method:string;args:Record<string,unknown>};result:{result:unknown}};
@@ -175,7 +175,7 @@ export interface LibraryRegistry {items:LibraryDescriptor[];activeId:string|null
 export interface ReviewTotals {added:number;removed:number;net:number;personalRecords:number;collected:number;web:number;ai:number;articles:number;finalized:number;reference:number;historicalChars:number;historicalRecords:number}
 export interface ReviewDay {day:string;added:number;removed:number;net:number;historical:number;collected:number}
 export interface ReviewReport {totals:ReviewTotals;daily:ReviewDay[];isComplete:boolean;completeThrough:string|null;localPending:number}
-export interface LibrarySyncStatus {state:string;role:LibraryContext['role'];integrity:LibraryContext['integrity'];appliedCursor:number|null;completeCursor:number|null;pendingCount:number|null;rejectedCount?:number|null;rejectedOperations?:Array<{operationId:string;recordId:string;title?:string|null;code:string}>;conflictCount:number|null;lastSyncedAt:string|null;lastError?:string|null}
+export interface LibrarySyncStatus {state:string;syncRunning?:boolean;role:LibraryContext['role'];integrity:LibraryContext['integrity'];appliedCursor:number|null;completeCursor:number|null;pendingCount:number|null;rejectedCount?:number|null;rejectedOperations?:Array<{operationId:string;recordId:string;title?:string|null;code:string}>;conflictCount:number|null;lastSyncedAt:string|null;lastError?:string|null}
 export interface SyncProgress {state:string;phase?:string;completed?:number|null;total?:number|null;appliedCursor?:number|null;completeCursor?:number|null;error?:string|null}
 export interface SyncConflictSummary {id:string;recordId:string;title?:string;createdAt?:string;kind?:MobileRecordKind}
 export interface SyncConflict {id:string;recordId:string;base:MobileRecord|null;local:MobileRecord;remote:MobileRecord|null;[key:string]:unknown}

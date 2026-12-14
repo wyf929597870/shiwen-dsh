@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { metrics, newKey } from './plan-import.mjs';
 import { Picker } from './PlanImport.jsx';
-export function PlanEditor({ edit, plan, month, t, save, busy, rpc, libraryId, phone }) {
+export function PlanEditor({ edit, plan, month, t, save, busy, rpc, libraryId, phone, standalone }) {
   const { type, row = {}, operation } = edit;
   const [v, set] = useState(() => ({ ...row, month, reason: '', ...edit.defaults })),
-    [source, pick] = useState(null);
+    [source, pick] = useState(edit.defaults?.source ?? null);
   const [manualId] = useState(newKey);
+  const fixedBook = type === 'Confirm' && !!edit.defaults?.evidenceKey;
   const goal = plan.goals.find((g) => g.key === v.goalKey);
   const metric = type === 'Goal' ? v.metric : goal?.metric;
   const units = metrics[metric]?.[2];
@@ -43,9 +44,9 @@ export function PlanEditor({ edit, plan, month, t, save, busy, rpc, libraryId, p
       {input('difficulty', t('难度 1–5', 'Difficulty 1–5'), 'number', false, { min: 1, max: 5 })}
     </>
   );
-  const sourcePicker = !phone && (
+  const sourcePicker = (
     <>
-      <Picker {...{ rpc, libraryId, t }} onPick={({ kind, ...s }) => pick(s)} />
+      {!phone && !source && <Picker {...{ rpc, libraryId, t }} onPick={({ kind, ...s }) => pick(s)} />}
       {source && (
         <button type="button" onClick={() => pick(null)}>
           {source.title} ×
@@ -228,12 +229,20 @@ export function PlanEditor({ edit, plan, month, t, save, busy, rpc, libraryId, p
       {type === 'Source' && sourcePicker}
       {type === 'Confirm' && (
         <>
-          {!v.itemKey && sourcePicker}
+          {!fixedBook && sourcePicker}
+          <p>
+            {v.month} · {goal?.title} +1 {goal?.unit}。
+            {t(
+              '只更新计划进度，不会修改或发布原文。',
+              'Only updates progress. Nothing is edited or published.',
+            )}
+          </p>
           {!source && (
             <>
               {input('label', t('完成内容', 'Completed work'))}
-              {!v.itemKey &&
-                input('evidenceKey', t('作品或问题标识', 'Work or question ID'), 'text', metric !== 'book', {
+              {!fixedBook &&
+                metric !== 'book' &&
+                input('evidenceKey', t('问题名称或链接', 'Question name or URL'), 'text', true, {
                   maxLength: 100,
                 })}
             </>
@@ -271,9 +280,10 @@ export function PlanEditor({ edit, plan, month, t, save, busy, rpc, libraryId, p
             {s.title}
           </label>
         ))}
-      {input('reason', t('调整原因', 'Reason'), 'text', reasonRequired, { maxLength: 500 })}
+      {type !== 'Confirm' &&
+        input('reason', t('调整原因', 'Reason'), 'text', reasonRequired, { maxLength: 500 })}
       <button className="pl-primary" disabled={busy || (type === 'Source' && !source)}>
-        {phone ? t('保存到待同步', 'Queue change') : t('保存', 'Save')}
+        {phone && !standalone ? t('保存到待同步', 'Queue change') : t('保存', 'Save')}
       </button>
     </form>
   );
