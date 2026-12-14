@@ -22,7 +22,7 @@ test('主题片段校验、定位、并发与删除恢复',t=>{
 });
 test('完整备份主题校验、原库重映射和旧备份兼容',t=>{
  const {store:s}=isolated(t),{store:dest,path}=isolated(t),r=s.save({kind:'idea',body:'备份原文'}),topic=s.themeSave({title:'备份主题',summary:''});s.themeMemberAdd({themeId:topic.id,revision:1,sourceRecordId:r.id,sourceRevision:r.revision,field:'body'});
- const raw=s.exportBackup(),backup=JSON.parse(raw),targetId=JSON.parse(dest.exportBackup()).payload.libraryId;assert.equal(backup.payload.schema,22);assert.throws(()=>s.restoreBackup(raw,{requireEmpty:true}),/已有内容/);
+ const raw=s.exportBackup(),backup=JSON.parse(raw),targetId=JSON.parse(dest.exportBackup()).payload.libraryId;assert.equal(backup.payload.schema,23);assert.throws(()=>s.restoreBackup(raw,{requireEmpty:true}),/已有内容/);
  dest.restoreBackup(raw);assert.equal(dest.themeRead({id:topic.id}).members[0].location.status,'current');assert.notEqual(dest.themeRead({id:topic.id}).members[0].sourceLibraryId,backup.payload.libraryId);
  const invalid=JSON.parse(raw);invalid.payload.tables.theme_members[0].theme_id='missing';assert.throws(()=>dest.restoreBackup(sign(invalid)),/主题成员/);assert.equal(dest.themeRead({id:topic.id}).members.length,1);
  const other=JSON.parse(raw);other.payload.tables.theme_members[0].source_library_id='another-library';dest.restoreBackup(sign(other));assert.equal(dest.themeRead({id:topic.id}).members[0].location.status,'library_mismatch');

@@ -1,3 +1,5 @@
+import {HomeMonthPlan,PlansPage} from '../../plugins/workbench/src/PlansPage.jsx';
+import '../../plugins/workbench/src/plans.css';
 import {DocumentInfo,DocumentInfoButton} from '../../plugins/workbench/src/DocumentInfo.jsx';
 import {MessageDialog} from './MessageDialog.jsx';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -30,7 +32,7 @@ import './night.css';
 import '../../plugins/workbench/src/document-info.css';
 import './phone-reading.css';
 import {PhoneGestures,topDialog} from './PhoneGestures.jsx';
-const workspaceSections=[['notes','记录','Records'],['reading','读书','Reading'],['collections','收藏','Collections'],['write','创作','Writing'],['themes','主题','Topics'],['review','回顾','Review']];
+const workspaceSections=[['notes','记录','Records'],['reading','读书','Reading'],['collections','收藏','Collections'],['write','创作','Writing'],['themes','主题','Topics'],['plans','计划','Plans'],['review','回顾','Review']];
 
 const fresh = () => ({requestId: crypto.randomUUID(), title: '', markdown: '', kind: 'journal', origin:'personal', localGeneration: 0});
 const localDay=()=>{const date=new Date();return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;};
@@ -67,7 +69,7 @@ function App() {
         const snapshot=await call('libraryConnectionStatus');
         if(!disposed&&snapshot.libraryId===libraryId){
           setLibraryConnection(snapshot);
-          const changes=JSON.stringify([snapshot.recordChanges,snapshot.explorationCursor]);
+          const changes=JSON.stringify([snapshot.recordChanges,snapshot.explorationCursor,snapshot.planChanges]);
           if(previousChanges!==undefined&&changes!==previousChanges)window.dispatchEvent(new Event('shiwen-library-updated'));
           previousChanges=changes;
           if(previousTopics!==undefined&&previousTopics!==snapshot.topicChanges)window.dispatchEvent(new Event('shiwen-themes-updated'));
@@ -254,7 +256,7 @@ function App() {
     onArticle:async (id,edit=false)=>{if(await switchTab('write')){setSource(null);setCanvas(null);setOpenArticle(edit?{id,edit}:id);}}};
   return <div className="app">
     <PhoneGestures/>
-    <header className="shell-header"><div className="brand"><img src="./shiwen-mark.png" alt=""/><strong>{tab==='chat'?t('皮皮','Pipi'):({home:t('首页','Home'),notes:t('记录','Records'),collections:t('收藏','Collections'),global:t('全局搜索','Global search'),themes:t('主题','Topics'),reading:t('读书笔记','Reading notes'),write:t('创作','Writing'),review:t('回顾','Review'),sync:t('同步','Sync'),services:t('服务','Server'),model:t('模型','Model'),settings:t('设置','Settings')}[tab])}</strong><small className="app-version">{appVersion}</small></div><button className="library-trigger" type="button" aria-haspopup="dialog" aria-expanded={libraryOpen} onClick={()=>setLibraryOpen(true)} disabled={!ready||agentSending||saving||pageState.busy||childDepth}><span className="library-trigger-content"><span className="library-trigger-name">{selectedLibrary?.name||t('选择资料库','Choose library')}</span>{ready&&<span className={`library-connection is-${connectionTone}`} role="status"><i aria-hidden="true"/>{connectionLabel}</span>}</span><span className="library-trigger-chevron" aria-hidden="true">⌄</span></button></header>
+    <header className="shell-header"><div className="brand"><img src="./shiwen-mark.png" alt=""/><strong>{tab==='chat'?t('皮皮','Pipi'):({home:t('首页','Home'),notes:t('记录','Records'),collections:t('收藏','Collections'),global:t('全局搜索','Global search'),themes:t('主题','Topics'),reading:t('读书笔记','Reading notes'),write:t('创作','Writing'),plans:t('计划','Plans'),review:t('回顾','Review'),sync:t('同步','Sync'),services:t('服务','Server'),model:t('模型','Model'),settings:t('设置','Settings')}[tab])}</strong><small className="app-version">{appVersion}</small></div><button className="library-trigger" type="button" aria-haspopup="dialog" aria-expanded={libraryOpen} onClick={()=>setLibraryOpen(true)} disabled={!ready||agentSending||saving||pageState.busy||childDepth}><span className="library-trigger-content"><span className="library-trigger-name">{selectedLibrary?.name||t('选择资料库','Choose library')}</span>{ready&&<span className={`library-connection is-${connectionTone}`} role="status"><i aria-hidden="true"/>{connectionLabel}</span>}</span><span className="library-trigger-chevron" aria-hidden="true">⌄</span></button></header>
     {libraryOpen && <div className="sheet-backdrop" onClick={()=>setLibraryOpen(false)}><section className="library-sheet" role="dialog" aria-modal="true" aria-label={t('切换资料库','Switch library')} onClick={e=>e.stopPropagation()}><div className="sheet-heading"><h2>{t('切换资料库','Switch library')}</h2><button type="button" onClick={()=>setLibraryOpen(false)} aria-label={t('关闭','Close')}>×</button></div><div className="sheet-list">{libraries.map(item=><button type="button" key={item.libraryId} className="sheet-library" aria-current={item.libraryId===libraryId?'true':undefined} onClick={async()=>{await changeLibrary(item.libraryId);setLibraryOpen(false);}}><span><strong>{item.name}</strong><small>{libraryLabel(item.role||'standalone')} · {libraryLabel(item.integrity)}</small></span>{item.libraryId===libraryId&&<span aria-hidden="true">✓</span>}</button>)}</div><button type="button" className="sheet-manage" onClick={()=>{setLibraryOpen(false);switchTab('settings');}}>{t('管理资料库和服务','Manage libraries and servers')}　›</button></section></div>}
     {!isNative && <p className="notice">{t('浏览器布局预览 · 保存需要 Android 原生资料库','Browser layout preview · saving requires the native Android library')}</p>}
     <main className={tab === 'chat' && !reading && !editor ? 'chat-main' : ['notes','collections','write'].includes(tab)?'record-main':undefined}>
@@ -270,9 +272,9 @@ function App() {
           setEditor(true);
         }}/>}
         {!editor&&(draft.markdown||draft.title||uncertain)&&<button className="chip" onClick={()=>setEditor(true)}>{uncertain?t('核对未完成的记录','Verify unfinished note'):t('继续未完成的记录','Continue unfinished note')}</button>}
-      </> : tab==='home' ? (ready&&<MobileRecommendations key={libraryId+role} workspace={workspace} opening={opening} onTheme={async id=>{
+      </> : tab==='home' ? (ready&&<><HomeMonthPlan key={'plans'+libraryId} rpc={workspaceRpc} t={t} onOpen={()=>switchTab('plans')}/><MobileRecommendations key={libraryId+role} workspace={workspace} opening={opening} onTheme={async id=>{
         if(await switchTab('themes')){requestTheme(id,libraryId,{selectPanel:()=>{}});}
-      }}/>) : tab === 'reading' ? <ReadingNotesPanel libraryId={libraryId} workspace={workspace} onPageStateChange={onReadingPageStateChange}/> : tab==='themes'?<WorkspaceThemes key={libraryId} workspace={workspace} onNavigation={onNavigation} detailOpen={childDepth}/>:tab==='review'?<ReviewPanel key={libraryId} libraryId={libraryId} workspace={workspace}/>:tab==='global'?<WorkspaceSearch key={libraryId} workspace={workspace}/>:['notes','collections','write'].includes(tab)?<RecordPanel key={libraryId+':'+tab} libraryId={libraryId} libraries={libraries} workspace={workspace}
+      }}/></>) : tab==='plans'?<PlansPage key={libraryId+role} rpc={workspaceRpc} t={t} phone onSource={s=>workspace.source(s.parentId||s.id)}/> : tab === 'reading' ? <ReadingNotesPanel libraryId={libraryId} workspace={workspace} onPageStateChange={onReadingPageStateChange}/> : tab==='themes'?<WorkspaceThemes key={libraryId} workspace={workspace} onNavigation={onNavigation} detailOpen={childDepth}/>:tab==='review'?<ReviewPanel key={libraryId} libraryId={libraryId} workspace={workspace}/>:tab==='global'?<WorkspaceSearch key={libraryId} workspace={workspace}/>:['notes','collections','write'].includes(tab)?<RecordPanel key={libraryId+':'+tab} libraryId={libraryId} libraries={libraries} workspace={workspace}
         mode={tab==='write'?'articles':tab==='collections'?'collections':'records'} arrivalId={tab==='write'?openArticle:null} onArrived={()=>setOpenArticle(null)}
         onNavigation={onNavigation} viewState={listViews.current[libraryId+':'+({notes:'materials',write:'articles',collections:'collections'}[tab])]}
         onViewStateChange={tab==='notes'?saveMaterialsView:tab==='write'?saveArticlesView:saveCollectionsView} onPageStateChange={setPageState}/> : ['settings','services','model'].includes(tab) ? <SettingsPanel key={tab} workspace={workspace} initialPage={tab==='services'?'services':tab==='model'?'model':'home'} pageState={pageState} onNavigation={onNavigation} ready={ready} libraryId={libraryId} libraries={libraries} libraryContext={libraryContext} config={modelConfig} onConfig={setModelConfig} onPageStateChange={setPageState} onNavigate={switchTab} onLibrariesRefresh={refreshLibraries} onLibraryChange={context=>activateLibrary(context).then(refreshLibraries).then(snapshot=>setLibraries(snapshot.items||[])).catch(e=>setMessage(`${t('切换资料库失败：','Could not switch library: ')}${String(e.message||e)}`))}/>: null}

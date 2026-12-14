@@ -17,6 +17,7 @@ internal class LibraryClientArchive(context: Context) {
         val result = try { JSONObject().put("version", 1).put("editorDrafts", drafts.archive(repo.libraryId)) }
             finally { drafts.close() }
         result.put("collectionHighlights", repo.db.runInTransaction(java.util.concurrent.Callable { CollectionHighlights(repo).archive() }))
+        result.put("plans",repo.db.runInTransaction(java.util.concurrent.Callable { PlanSync(repo).archive() }))
         val documents = TopicDocuments(repo.dao)
         result.put("workspaceThemes", repo.db.runInTransaction(java.util.concurrent.Callable {
             JSONArray(documents.ids("workspace-theme:").map { documents.read("workspace-theme:$it")!! })
@@ -57,6 +58,7 @@ internal class LibraryClientArchive(context: Context) {
             if(repo.registryItem().role=="standalone")for(entry in archive.optJSONArray("exploration")?.objects().orEmpty()){
                 repo.dao.putExploration(ExplorationObject("standalone",entry.getString("kind"),entry.getJSONArray("key").toString(),entry.getJSONObject("data").toString()))
             }
+            archive.optJSONObject("plans")?.let(PlanSync(repo)::restore)
             archive.optJSONArray("collectionHighlights")?.objects()?.forEach(CollectionHighlights(repo)::restore)
             archive.optJSONArray("workspaceThemes")?.let { themes ->
                 for (i in 0 until themes.length()) {
@@ -90,7 +92,12 @@ internal class LibraryClientArchive(context: Context) {
                 entry.getJSONObject("data")
             }
             require(archive.optInt("version") == 1 && archive.toString().length <= 24 * 1024 * 1024) { "CLIENT_ARCHIVE_INVALID" }
-            require(archive.keys().asSequence().all { it in setOf("version", "editorDrafts", "agentArchive", "draftAttachments", "workspaceThemes", "exploration", "collectionHighlights") }) { "CLIENT_ARCHIVE_UNEXPECTED_FIELD" }
+            require(archive.keys().asSequence().all { it in setOf("version", "editorDrafts", "agentArchive", "draftAttachments", "workspaceThemes", "exploration", "collectionHighlights","plans") }) { "CLIENT_ARCHIVE_UNEXPECTED_FIELD" }
+            archive.optJSONObject("plans")?.let { plans ->
+                require(plans.getString("libraryId").isNotBlank() && plans.getString("deviceId").isNotBlank())
+                plans.getJSONObject("years")
+                plans.getJSONArray("pending").objects().forEach { require(it.getJSONObject("operation").getString("method") in setOf("progress","update")) }
+            }
             archive.optJSONArray("workspaceThemes")?.let { themes ->
                 val ids = mutableSetOf<String>()
                 for (i in 0 until themes.length()) {

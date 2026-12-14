@@ -1,3 +1,4 @@
+import {planSync} from '../../library/src/plans/sync.mjs';
 import {join} from 'node:path';
 import {ChunkStore} from '../../library/src/sync/chunks.mjs';
 import {canonicalJSON,fingerprint,sha256} from '../../library/src/sync/canonical.mjs';
@@ -60,6 +61,10 @@ export class MobileSyncAdapter {
   }
   async execute(action,request={},signal){
     signal?.throwIfAborted?.();
+    if(['planHeads','planPage','planApply'].includes(action)){
+      const ctx=this.context(request),page=planSync(this.library.plans,action,request);
+      return Buffer.byteLength(JSON.stringify(page))>128*1024?{pageRef:this.publishPayload(ctx,page,{sourceAction:action})}:page;
+    }
     if(action==='highlightChanges'||action==='highlightMerge'){
       const ctx=this.context(request);
       if(action==='highlightMerge')return this.library.highlights.merge(request.row);
@@ -136,7 +141,7 @@ export class MobileSyncAdapter {
         return head;
       }
       const result=action==='identity'?this.identity(request):sync[action](request);
-      if(action==='identity')result.capabilities={...result.capabilities,stagedRecordAttachments:true,topicSync:true,collectionHighlights:true};
+      if(action==='identity')result.capabilities={...result.capabilities,stagedRecordAttachments:true,planSyncV1:true,topicSync:true,collectionHighlights:true};
       return result;
     }
     if(setupActions.has(action)){

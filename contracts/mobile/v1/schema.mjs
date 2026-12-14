@@ -1,3 +1,4 @@
+import {planRequests} from './plans.mjs';
 import {z} from 'zod';
 
 // P0 contracts. These are not advertised by the running desktop service yet.
@@ -69,7 +70,7 @@ export const reconcile = object({taskId: uuid, mode: z.enum(['coordinator-recove
 export const ack = object({libraryId: uuid, epoch: uuid, deviceId: uuid,
   appliedCursor: integer, completeCursor: integer, manifestDigest: digest});
 export const bridgeContext = object({libraryId: uuid, requestId: uuid, pageGeneration: integer});
-export const schemas = {record, version, head, activity, attachment, branch, operation, push, receipts, setup, reconcile, ack, bridgeContext};
+export const schemas = {record, version, head, activity, attachment, branch, operation, push, receipts, setup, reconcile, ack, bridgeContext, ...planRequests};
 
 export class ProtocolError extends Error {
   constructor(code, details = {}) { super(code); this.name = 'ProtocolError'; this.code = code; this.details = details; }

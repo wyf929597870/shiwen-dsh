@@ -26,6 +26,7 @@ export interface Methods {
   phoneSemanticStatus: {args:{libraryId:string;start?:boolean;retry?:boolean};result:{libraryScope:string;state:string;canSearchSemantic:boolean;completed:number;total:number;message?:string}};
   phoneSemanticSearch: {args:{libraryId:string;query:string;offset?:number;limit?:number};result:{libraryScope:string;total:number;items:object[];nextOffset:number|null}};
   workspaceSearch: {args:{libraryId:string;query:string;related?:boolean;offset?:number;limit?:number};result:{libraryScope:string;total:number;items:object[];nextOffset:number|null}};
+  workspacePlans: {args:{libraryId:string;method:'read'|'queue'|'retry'|'discard';args:Record<string,unknown>};result:{result:{supported:boolean;years:Record<string,object>;pending:object[];conflict?:object;syncedAt?:string}}};
   workspaceThemes: {args:{libraryId:string;method:string;args:Record<string,unknown>};result:{result:unknown}};
   explorationCall: {args:{libraryId:string;method:string;args:Record<string,unknown>};result:{result:unknown}};
   workspaceRemote: {args:{libraryId:string;method:string;args:Record<string,unknown>};result:{result:unknown}};

@@ -51,6 +51,7 @@ export function externalStore(db,api){
    if(definition.requiresUpdate&&!identity.scopes.includes('update'))throw new AccessError('当前凭据没有 update 权限');
    const args=parseCall(name,raw);
    if(name.startsWith('shiwen_weekly_')&&args.expectedLibraryId!==undefined&&args.expectedLibraryId!==api.themeContext().libraryId)throw new AccessError('资料库已切换',409);
+   if(definition.plan)return api.plans.call(name,args,'external:'+identity.id);
    if(definition.exploration)return api.exploration.call(name,args,identity.id,identity.scopes);
    if((args.suggestions?.length||args.requireSuggestions)&&!identity.scopes.includes('read'))throw new AccessError('随附建议需要 read 权限');
    if((name==='shiwen_save'||name==='shiwen_collect')&&args.expectedLibraryId!==undefined&&args.expectedLibraryId!==api.themeContext().libraryId)throw new AccessError('资料库已切换',409);
@@ -116,6 +117,7 @@ export function externalStore(db,api){
    if(definition.permission==='read'){const result=read();db.prepare('UPDATE external_clients SET last_used=? WHERE id=?').run(now(),client.id);return result;}
    return db.transaction(()=>{
     const fingerprint=hash(JSON.stringify([name,args]));
+    if(db.prepare('SELECT 1 FROM plan_receipts WHERE actor=? AND request_id=?').get('external:'+client.id,args.requestId))throw Object.assign(new AccessError('请求号已使用',409),{code:'request_reused'});
     const previous=db.prepare('SELECT fingerprint,result FROM external_requests WHERE client_id=? AND request_id=?').get(client.id,args.requestId);
     if(previous){if(previous.fingerprint!==fingerprint)throw new AccessError('requestId 已用于不同请求，请使用新的 ID',409);return JSON.parse(previous.result);}
     const {requestId,source,imageIds:uploads=[],...fields}=args;const operationId=hash(JSON.stringify([client.id,requestId]));let result;

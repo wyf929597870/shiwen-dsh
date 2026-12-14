@@ -1,3 +1,4 @@
+import {phonePlans} from './plans.mjs';
 export function workspaceAdapter(call, {libraryId}) {
   const local = (method,args={}) => call(method,{...args,libraryId});
   const read = async id => {
@@ -7,6 +8,7 @@ export function workspaceAdapter(call, {libraryId}) {
   };
   return async function rpc(method,args={}) {
     if(args.expectedLibraryId && args.expectedLibraryId!==libraryId)throw Error('资料库已切换');
+    if(method.startsWith('shiwen_plan_')||method==='planResolve')return phonePlans(local,libraryId,method,args);
     if(method==='readMarkdown')return read(args.id);
     if(method==='themeContext')return {libraryId};
     if(method==='contentSearchStatus') return local('phoneSemanticStatus');

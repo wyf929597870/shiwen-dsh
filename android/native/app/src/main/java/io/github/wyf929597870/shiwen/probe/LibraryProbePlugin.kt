@@ -333,6 +333,7 @@ class LibraryProbePlugin : Plugin() {
             if(row.role!="standalone"){
                 val pool=io.github.wyf929597870.shiwen.library.PhoneExploration(repository)
                 put("recordChanges",repository.dao.discoveryCut())
+                put("planChanges",repository.dao.meta("plan-changes") ?: "")
                 put("topicChanges",repository.dao.meta("topic-changes") ?: "")
                 put("explorationCursor",pool.get("sync","cursor",area=pool.local)?.optLong("cursor")?:0)
             }
@@ -597,6 +598,14 @@ class LibraryProbePlugin : Plugin() {
         val result = io.github.wyf929597870.shiwen.library.CollectionHighlights(repository).perform(method,call.getObject("args") ?: JSObject())
         val row = repository.registryItem()
         if (method=="highlightSave" && row.role=="coordinated" && row.integrity=="complete" && row.autoSync &&
+            LibrarySyncWorkPolicy.wifiGate(row.syncConditionsJson,LibrarySyncScheduler.onWifi(context))==LibrarySyncWorkPolicy.WifiGate.READY)
+            runCatching { syncCoordinator.syncNow(row.libraryId,"auto") }
+        JSObject().put("result",result)
+    }
+    @PluginMethod fun workspacePlans(call: PluginCall) = run(call) {
+        val result=io.github.wyf929597870.shiwen.library.PlanSync(repository).perform(call.data)
+        val row=repository.registryItem()
+        if(call.getString("method")!="read" && row.role=="coordinated" && row.integrity=="complete" && row.autoSync &&
             LibrarySyncWorkPolicy.wifiGate(row.syncConditionsJson,LibrarySyncScheduler.onWifi(context))==LibrarySyncWorkPolicy.WifiGate.READY)
             runCatching { syncCoordinator.syncNow(row.libraryId,"auto") }
         JSObject().put("result",result)

@@ -12,6 +12,10 @@ export async function bootstrap(){return {...library};}
 export async function call(method,args={}){
   if(scenario==='error'&&['recordList','review'].includes(method))throw Error('模拟读取失败');
   switch(method){
+    case 'workspacePlans':{
+      if(args.method!=='read')throw Error('预览不保存计划');
+      return {result:{supported:true,years:{},pending:[],timeZone:'Asia/Shanghai',syncedAt:new Date().toISOString()}};
+    }
     case 'collectionHighlights':{
       const {recordId,row}=args.args;
       if(args.method==='highlightList')return {result:[...highlights.values()].filter(h=>h.recordId===recordId&&!h.deleted)};

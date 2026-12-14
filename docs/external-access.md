@@ -164,3 +164,18 @@ CLI 可使用 `shiwen-bridge upload-image ./photo.png` 上传，命令输出附�
 `shiwen_weekly_read` 按周一日期读取首页主题，返回资料库 ID、主题版本、成员预览和下一页游标。成员带有片段 ID、原文记录 ID 与可选状态。后续页携带首屏版本，主题变化时从头读取。
 
 `shiwen_weekly_start` 设定题目，`shiwen_weekly_note` 原子地保存用户原话并加入主题，`shiwen_weekly_draft` 按所选成员 ID 的顺序从原句生成带出处的文章。三个写入工具都需要 `week`、`expectedLibraryId` 和独立的 `requestId`。超时原样重试可取得同一回执。定题需要 read、create；记想法和建草稿还需要 update 来修改主题成员。
+
+## 年度和月度计划
+
+先用 `shiwen_plan_list` 查询资料库与本地当前月。例子中的年份仅作演示。通过 CLI 传入参数对象，HTTP 使用原有工具包装。读取需 read，创建另需 create，更新及进度另需 update。
+
+```sh
+printf '{}' | shiwen-bridge call shiwen_plan_list
+printf '{"year":2032,"view":"month","month":"2032-05"}' | shiwen-bridge call shiwen_plan_read
+```
+
+`shiwen_plan_read` 支持 year、month、home、evidence、export。export 只含配置。evidence 指定一个 goalKey 或独立 itemKey。列表、月项、依据和历史按 nextCursor 翻页，保留库及版本。自动统计变化只改变 statsVersion。分页过期从头读取。
+
+空年用 `shiwen_plan_preview` 传 expectedLibraryId 和 plan。预检 ready 后，向 `shiwen_plan_create` 原样传入这两个字段并追加 previewHash 和独立 requestId。已有年先 export，`shiwen_plan_update` 提交完整单项或定向操作，`shiwen_plan_progress` 只传一项 action。两者均携带 expectedLibraryId、year、revision、reason、requestId。更换书目时只提交例如 `[{"op":"swapBook","key":"reading","book":{"title":"示例书"}}]`。通过 `shiwen_plan_history` 和 entryRevision 核对变化。
+
+超时原样重放。遇版本、资料或预检冲突时保留本地输入，读回后再决定。来源使用 ID 和版本，批注另校验父项与版本锚点。正式计划和建议独立计算。完整参数以 [Zod 合约](../integration/plans.mjs) 为准。部署须同时升级服务、bridge 和技能。

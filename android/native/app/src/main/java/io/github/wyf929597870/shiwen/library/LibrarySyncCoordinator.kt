@@ -88,7 +88,7 @@ internal class LibrarySyncCoordinator(context: Context, private val manager: Lib
         val repo = manager.openLibrary(libraryId)
         val row = repo.registryItem()
         val pendingOperations = repo.dao.pendingOutbox(100_000)
-        val pending = pendingOperations.size + if (row.role=="standalone") 0 else repo.dao.pendingTopics() + repo.dao.pendingHighlights()
+        val pending = pendingOperations.size + if (row.role=="standalone") 0 else repo.dao.pendingTopics() + repo.dao.pendingHighlights() + (repo.dao.meta("plan-pending")?.toIntOrNull() ?: 0)
         val rejectedOperations = repo.dao.allOutbox().filter { isActionableRejection(it.state, it.lastError) }
         val conflicts = repo.dao.conflicts(100_000, 0).size
         val progress = repo.dao.meta("syncProgress")?.let(::JSONObject)
@@ -327,6 +327,9 @@ internal class LibrarySyncCoordinator(context: Context, private val manager: Lib
         }
         if(identity.optJSONObject("capabilities")?.optBoolean("collectionHighlights")==true)
             CollectionHighlights(repo).sync(epoch,bootstrap,::send) { ref -> downloadPayloadObject(repo,nodeId,configRevision,epoch,ref) }
+        PlanSync(repo).sync(epoch,identity.optJSONObject("capabilities")?.optBoolean("planSyncV1")==true,::send) {
+            ref -> downloadPayloadObject(repo,nodeId,configRevision,epoch,ref)
+        }
         if (!supported) return
         TopicSync(repo,epoch,::send,
             { ref -> downloadPayloadObject(repo,nodeId,configRevision,epoch,ref) },

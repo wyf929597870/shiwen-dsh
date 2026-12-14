@@ -1,3 +1,5 @@
+import {PlansPage} from './PlansPage.jsx';
+import plansCss from './plans.css';
 import weeklyCss from './weekly-writing.css';
 import {CollectionHighlights} from './CollectionHighlights.jsx';
 import highlightCss from './collection-highlights.css';
@@ -29,7 +31,7 @@ import searchCss from './content-search.css';
 import React,{useState,useEffect,useMemo,useSyncExternalStore,useRef} from 'react';
 import {DiscussionTransfer} from './DiscussionTransfer.jsx';
 import recCss from './recommendations.css';
-import {AnsweredQuestions,ExplorationEntry} from './Exploration.jsx';
+import {AnsweredQuestions,ExplorationEntry,ExplorationQuestion} from './Exploration.jsx';
 import {AssistEntry,WeeklyOpen} from './Recommendations.jsx';
 import {HomeOverview} from './HomeOverview.jsx';
 import {MobileNav} from './MobileNav.jsx';
@@ -43,7 +45,7 @@ import baseCss from './style.css';
 import themePassagesCss from './theme-passages.css';
 import desktopControlsCss from './desktop-workspace.css';
 import goalsCss from './review-goals.css';
-const css=baseCss+'\n'+themePassagesCss+'\n'+goalsCss+'\n'+readingCss+'\n'+readingMobileCss+'\n'+writingSourcesCss+'\n'+searchCss+'\n'+canvasCss+'\n'+desktopControlsCss+'\n'+nightCss+'\n'+recCss+'\n'+infoCss+'\n'+highlightCss+'\n'+weeklyCss;
+const css=plansCss+"\n"+baseCss+'\n'+themePassagesCss+'\n'+goalsCss+'\n'+readingCss+'\n'+readingMobileCss+'\n'+writingSourcesCss+'\n'+searchCss+'\n'+canvasCss+'\n'+desktopControlsCss+'\n'+nightCss+'\n'+recCss+'\n'+infoCss+'\n'+highlightCss+'\n'+weeklyCss;
 import {ReviewPage} from './ReviewPage.jsx';
 import {ArticleReferences} from './ArticleReferences.jsx';
 import {ArticleCheck} from './ArticleCheck.jsx';
@@ -390,7 +392,7 @@ function MemoryPanel({locale}){
 // Match the host's regular-weight navigation icons and its expanded/rail sizing.
 const sidebarSymbols={
   global:'search-outline', library:'flat-list-outline', articles:'edit-outline',
-  review:'gauge-outline', memory:'goal-outline', external:'link-outline'
+  plans:'goal-outline',review:'gauge-outline', memory:'goal-outline', external:'link-outline'
 };
 const sidebarOutlines={
   reading:'M13.5 2H4.8A2.3 2.3 0 0 0 2.5 4.3v7.4A2.3 2.3 0 0 0 4.8 14h8.7V2Zm0 9H4.8a2.3 2.3 0 0 0-2.3 2M5.5 5h5',
@@ -416,13 +418,26 @@ export function apply(ctx){
   return <button type="button" className="sw-message-action" disabled={state==='busy'} title={state==='error'?'保存失败，请重试':'保存为素材'} onClick={async()=>{setState('busy');try{await save(messageId);setState('saved');}catch{setState('error');}}}>{state==='saved'?'已保存':state==='busy'?'保存中…':state==='error'?'保存失败':'保存素材'}</button>;
  }
  ctx.slots.inject('conversation.chat.assistant-actions',()=>ctx.slots.register({name:'conversation.chat.assistant-actions',id:'shiwen-save',order:20,inject:sessionId=>({save:messageId=>rpc('saveAssistantMessage',{sessionId,messageId})})},SaveAssistant));
- for(const [section,order] of [['global',5],['library',10],['reading',15],['collections',18],['articles',20],['themes',25],['review',30]]){
+ for(const [section,order] of [['global',5],['library',10],['reading',15],['collections',18],['articles',20],['themes',25],['plans',28],['review',30]]){
   const key=`shiwen-${section}`;
   const Page=()=>{
    const language=useSyncExternalStore(fn=>ctx.locale.subscribe(fn),()=>ctx.locale.getSnapshot().active);
    const api=useMemo(()=>desktopReadingNotes(rpc),[]);
    const tr=(a,b)=>String(language).startsWith('zh')?a:b;
+   const [planQuestion,setPlanQuestion]=useState(null);
    const openSource=(id,options)=>requestRecord(id,ctx.layout,recordSection(options.kind)||'library',options);
+   if(section==='plans')return <><PlansPage rpc={rpc} t={tr} onSource={async(s,libraryId)=>{
+     if(s.type==='theme')return requestTheme(s.id,libraryId,ctx.layout);
+     const id=s.parentId||s.id;
+     if(s.type==='exploration'){
+       const result=await rpc('shiwen_exploration_read',{expectedLibraryId:libraryId,questionId:id});
+       setPlanQuestion(result);
+       return;
+     }
+     const r=await rpc('readMarkdown',{id});
+     if(r.sourceLibraryId!==libraryId)throw Error(tr('资料库已切换','Library changed'));
+     openSource(id,{kind:r.kind,libraryId});
+   }}/>{planQuestion&&<ExplorationQuestion initial={planQuestion} rpc={rpc} layout={ctx.layout} readOnly onClose={()=>setPlanQuestion(null)}/>}</>;
    if(section==='global')return <GlobalSearch rpc={rpc} layout={ctx.layout} t={tr}/>;
    if(section==='themes')return <ThemesPage rpc={rpc} t={tr} onOpenSource={openSource}/>;
    if(section==='reading')return <ReadingNotesPage api={api} renderExploration={(r,infoDrawer)=><ExplorationEntry key={r.cardId||r.id} infoDrawer={infoDrawer} rpc={rpc} layout={ctx.layout} recordId={r.id} revision={r.revision} sourceLibraryId={r.sourceLibraryId}/>} relatedRpc={rpc} t={tr}
@@ -434,7 +449,7 @@ export function apply(ctx){
    return <Panel section={section} locale={ctx.locale} uiWorkspace={ctx.uiWorkspace} layout={ctx.layout}/>;
   };
   const Glyph=({size})=> <SidebarIcon section={section} size={size}/>;
-  const label=()=>{const value=ctx.locale.getSnapshot().active;return section==='themes'?(String(value).startsWith('zh')?'主题':'Themes'):(String(value).startsWith('zh')?dict.zh:dict.en)[section];};
+  const label=()=>{const value=ctx.locale.getSnapshot().active;return section==='plans'?(String(value).startsWith('zh')?'计划':'Plans'):section==='themes'?(String(value).startsWith('zh')?'主题':'Themes'):(String(value).startsWith('zh')?dict.zh:dict.en)[section];};
   const DesktopPage=()=> <DockDocumentInfo.Provider value={true}><Page/></DockDocumentInfo.Provider>;
   ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key},DesktopPage));
   if(section!=='global')ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id:key,order,label},Glyph));

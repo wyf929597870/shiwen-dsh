@@ -1,3 +1,4 @@
+import {HomeMonthPlan} from './PlansPage.jsx';
 import {WeeklyWriting} from './WeeklyWriting.jsx';
 import {Recommendations} from './Recommendations.jsx';
 import {createPortal} from 'react-dom';
@@ -30,6 +31,7 @@ export function HomeOverview({rpc,locale,layout,composer}){
  },[]);
  return <div className="sw-home-overview" ref={root}>
   {host&&createPortal(<RecentIndex rpc={rpc} locale={locale} layout={layout}/>,host)}
+  <HomeMonthPlan rpc={rpc} t={t} onOpen={()=>layout.selectPanel('shiwen-plans')}/>
   <WeeklyWriting rpc={rpc} t={t} onArticle={(id,libraryId)=>requestRecord(id,layout,'articles',{libraryId,edit:true})}/>
   <Recommendations rpc={rpc} layout={layout} composer={composer}/>
  </div>;

@@ -1,3 +1,4 @@
+import {planTools} from './plans.mjs';
 import {explorationTools,attachedSuggestions} from './exploration.mjs';
 import {z} from 'zod';
 export const permissions=['create','read','update','delete'];
@@ -19,6 +20,7 @@ const create={...attachedSuggestions,...mutation,kind:z.enum(kinds),origin:z.enu
 import {assistTools} from './recommendations.mjs';
 export const definitions={
  ...assistTools,
+ ...planTools,
  ...explorationTools,
  shiwen_image_begin:{permission:'upload',description:'Prepare an image for a subsequent create or update. Use the returned attachment ID in Markdown.',schema:schema({uploadId:z.uuid(),purpose:z.enum(['create','update']),recordId:id.optional(),name:text(200).min(1),byteLength:z.number().int().min(1).max(8*1024*1024),digest:z.string().regex(/^[a-f0-9]{64}$/)})},
  shiwen_image_part:{permission:'upload',description:'Upload an image chunk as canonical base64. Repeating the same part is safe.',schema:schema({uploadId:z.uuid(),part:z.number().int().min(0).max(19),dataBase64:text(699052).min(1)})},

@@ -1,3 +1,4 @@
+import {planTools} from '../../../integration/plans.mjs';
 import {explorationTools} from '../../../integration/exploration.mjs';
 import {assistTools} from '../../../integration/recommendations.mjs';
 import {markdownSegments,markdownSource,updateMarkdownDoc} from '../../library/legacy/markdown.mjs';
@@ -14,7 +15,7 @@ import {createManagementAdapter} from '../../mobile/src/management-adapter.mjs';
 import {createRemoteSessionsAdapter} from '../../mobile/src/remote-sessions-adapter.mjs';
 import {createMobileSyncAdapter} from '../../mobile/src/sync-adapter.mjs';
 export const inject=['connection','shiwenLibrary','sessionQuery','shiwenExternal'];
-const ownerMethods=new Set(['backgroundActivity','highlightList','highlightSave','explorationRecordSearch',...Object.keys(explorationTools),...Object.keys(assistTools),'reviewSource','reviewFollowups','contentSearch','contentSearchStatus','contentSearchEnable','contentSearchRebuild','relatedArticles','recordNeighborhood','recordRelationAdd','recordRelationRemove','themeWeekRead','themeWeekStart','themeWeekWrite','themeContext','themeList','themeRead','themeSave','themeDelete','themeMemberAdd','themeMemberRemove','recordThemes','readingNoteList','readingNoteSave','removedRecords','mobileAgentProfile','agentState','agentDocumentSave','memorySave','memoryDelete','memoryDecide',
+const ownerMethods=new Set([...Object.keys(planTools),'planMaterial','backgroundActivity','highlightList','highlightSave','explorationRecordSearch',...Object.keys(explorationTools),...Object.keys(assistTools),'reviewSource','reviewFollowups','contentSearch','contentSearchStatus','contentSearchEnable','contentSearchRebuild','relatedArticles','recordNeighborhood','recordRelationAdd','recordRelationRemove','themeWeekRead','themeWeekStart','themeWeekWrite','themeContext','themeList','themeRead','themeSave','themeDelete','themeMemberAdd','themeMemberRemove','recordThemes','readingNoteList','readingNoteSave','removedRecords','mobileAgentProfile','agentState','agentDocumentSave','memorySave','memoryDelete','memoryDecide',
   'externalStatus','externalClientCreate','externalClientRevoke','mobileManagement','mobileSync','mobileSessions',
   'readImage','stageImage','discardStagedImages','workbenchSaveReceipt','workbenchDraft','originalVersionInfo','annotationList','annotationRead','annotationCreate','annotationUpdate','annotationDelete','annotationRestore','reviewPreview','correctRecordOrigin','exportDocumentBundle']);
 export function apply(ctx){
@@ -36,7 +37,9 @@ export function apply(ctx){
       }
       const library=ctx.shiwenLibrary;
       let result;
-      if(method==='highlightList'||method==='highlightSave'){
+      if(Object.hasOwn(planTools,method))result=library.plans.call(method,args,'owner');
+      else if(method==='planMaterial')result=library.plans.material(args);
+      else if(method==='highlightList'||method==='highlightSave'){
         if(args.expectedLibraryId!==library.themeContext().libraryId)throw Error('资料库已切换，请重新打开收藏');
         result=method==='highlightList'?library.highlights.list(args):library.highlights.save(args);
       }else if(method==='explorationRecordSearch'){
